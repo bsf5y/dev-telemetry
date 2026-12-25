@@ -1,13 +1,13 @@
 # Dev Telemetry
 
 Dev Telemetry is a Claude Code plugin that records the work of building a project: its sessions,
-prompts, commits, tests, and evals. It helps answer what each feature or fix cost, and how it got
-to its result. Any project can adopt it, and all records stay on your machine.
+prompts, commits, tests, and evals. It only keeps the log. Other tools can use the records to work
+out what each feature or fix cost, and how it got to its result. Any project can adopt it, and the
+plugin keeps all records on your machine.
 
-**Status: planning.** The plugin can't be installed yet. Its main script, hooks, and queries were
-tested as a prototype on macOS, and their code is in [ARCHITECTURE.md](ARCHITECTURE.md), with some
-later additions that haven't been tried in a real session. The setup and report skills aren't
-written.
+**Status: planning.** The plugin can't be installed yet. Its main script and hooks were tested as
+a prototype on macOS, and their code is in [ARCHITECTURE.md](ARCHITECTURE.md), with some later
+additions that haven't been tried in a real session. The setup skill isn't written.
 
 ---
 
@@ -17,8 +17,8 @@ written.
   under the git branch you are on.
 - **Works on one repo at a time.** You opt in for each clone. Its records are JSON lines in a
   git-ignored `.telemetry/` folder, and other projects' records are never stored there.
-- **Records, but doesn't infer.** It logs what happened, and leaves the interpretation to you or
-  to other tools.
+- **Only logs.** It records what happened. Viewing, analyzing, and reporting on the records is
+  left to other tools.
 - **Stays out of the way.** If something can't be recorded, it warns you and the work carries on.
 
 **It records the conversation text in full:** your prompts, Claude's final message in each turn,
@@ -31,14 +31,14 @@ doesn't record Claude's other output, tool input or output, or whole files. See
 
 ## How it will work
 
-You will need `git`, `bash`, `jq`, and `otelcol-contrib` (the OpenTelemetry Collector), plus
-DuckDB to read the results. macOS and Linux come first.
+You will need `git`, `bash`, `jq`, and `otelcol-contrib` (the OpenTelemetry Collector). macOS and
+Linux come first.
 
 1. Install the plugin and run `/dev-telemetry:setup` in the repo.
 2. Add the export settings it shows you to `~/.claude/settings.json`. You do this once, and it
    turns on the export for all your projects.
 3. Start a new session with `claude`, and work as usual, with one branch per feature or fix.
-4. Run `/dev-telemetry:report` for a summary, or query the records yourself.
+4. Point any tool that reads JSON lines at the records in `.telemetry/`.
 
 [DESIGN.md](DESIGN.md) has the full steps, including how to record two repos at once, record tests
 and evals, and stop recording.
@@ -51,5 +51,5 @@ and evals, and stop recording.
 |---|---|
 | [BACKGROUND.md](BACKGROUND.md) | Existing tools, and the gaps they leave |
 | [SPEC.md](SPEC.md) | What the plugin must do, privacy, and the rollout plan |
-| [DESIGN.md](DESIGN.md) | Setting it up, recording work, and reading and comparing results |
+| [DESIGN.md](DESIGN.md) | Setting it up and recording work |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | How it is built, the tested code, and what is still untested |

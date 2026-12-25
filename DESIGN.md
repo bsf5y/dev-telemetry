@@ -105,60 +105,12 @@ does nothing.
 
 ---
 
-## 3. Reading the results
+## 3. Using the records
 
-Ask `/dev-telemetry:report` for a summary, or open the records in DuckDB with
-`.telemetry/bin/dev-telemetry sql`. The views are in `ARCHITECTURE.md` section 6. For example, the
-cost of each work item, its active time, how tools behave, which prompt led to each commit, and
-the conversation in order:
+**Dev Telemetry only logs.** It has no viewer, queries, or reports. The records are JSON lines in
+`.telemetry/`, so another plugin, project, or general tool can read them directly.
+`ARCHITECTURE.md` section 5 lists the files and fields, and section 6 says what a tool needs to
+know to read them correctly.
 
-```sql
-SELECT work_item, count(DISTINCT session_id) AS sessions,
-       sum(input + cache_read + cache_write) AS tokens_in, sum(output) AS tokens_out,
-       round(sum(cache_read) / sum(input + cache_read + cache_write), 2) AS cached_share,
-       round(sum(cost_est_usd), 2) AS cost_est_usd
-FROM dev_requests GROUP BY ALL ORDER BY tokens_in DESC;
-
-SELECT work_item, a['type'] AS who, round(sum(value) / 60, 1) AS active_minutes
-FROM dev_metrics WHERE name = 'claude_code.active_time.total' GROUP BY ALL;
-
-SELECT tool, count(*) AS calls, round(avg((NOT ok)::INT), 3) AS failure_rate,
-       median(ms) AS p50_ms
-FROM dev_tools GROUP BY ALL ORDER BY calls DESC;
-
-SELECT h.work_item, h.commit, p.prompt
-FROM dev_head_moves h LEFT JOIN dev_prompts p USING (session_id, prompt_id);
-
-SELECT session_id, ts, event, coalesce(prompt, reply, answers::VARCHAR) AS said
-FROM dev_context WHERE coalesce(prompt, reply, answers::VARCHAR) IS NOT NULL
-ORDER BY session_id, ts;
-```
-
-- **Take tokens and cost from events only.** The metrics report the same usage, so adding both
-  counts it twice. Use metrics for active time, commits, and lines changed.
-- **Not every prompt was typed by the user.** Scheduled tasks, background agents, and messages
-  from other sessions are recorded as prompts too.
-- **More than one prompt can share a `prompt_id`.** One sent in the middle of a turn may carry
-  that turn's ID, so add up the turn's work before joining prompts to it.
-- **A head move isn't always a new commit.** Pulls, resets, and branch switches also change the
-  current commit. Check it against `git log`.
-- **A commit made outside Claude Code** shows up at the next prompt, linked to that prompt, even
-  though the prompt didn't cause it.
-- **Add metric values up.** Claude Code reports each one as the change since the last export.
-
----
-
-## 4. Comparing results
-
-1. **Collect a baseline first.** Set no limits until there is enough normal work to compare with.
-2. **Compare like with like.** Every eval result stores the agent version and model. A change to
-   either starts a new baseline.
-3. **Change one thing at a time,** and write down the expected effect before looking.
-4. **Test prompt and model changes on an eval set,** not on live runs, whose inputs vary.
-5. **Treat small numbers with care.** Pool several sessions before trusting a rate, and always
-   show the count beside it.
-6. **Review on a rhythm,** at the end of each phase of a project. Drop any measure that hasn't
-   informed a decision after two phases.
-
-Use only clean records to compare commits, and group dirty ones by `branch`. A record is dirty if
-the repo had uncommitted changes when it was recorded (`ARCHITECTURE.md` section 5).
+**Reading them with a hosted tool sends them off this machine.** That includes having Claude read
+them. They can hold the conversation text, so check what a tool does with it first.

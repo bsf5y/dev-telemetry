@@ -2,9 +2,9 @@
 
 *How Dev Telemetry is built. What it must do is in [SPEC.md](SPEC.md), and how it is used is in
 [DESIGN.md](DESIGN.md). If this file disagrees with `SPEC.md`, the spec wins. The code here was
-tested as a prototype plugin on macOS, with Claude Code 2.1.358, OpenTelemetry Collector 0.167.0,
-and DuckDB 2.0.1. Section 9 lists what that test didn't cover, including later additions. Reviewed
-December 25, 2026.*
+tested as a prototype plugin on macOS, with Claude Code 2.1.358 and OpenTelemetry Collector
+0.167.0. Section 9 lists what that test didn't cover, including later additions. Reviewed December
+25, 2026.*
 
 *Note for agents: the code blocks here are starting points. Once one is saved as a file, replace
 the block with a pointer to the file, so there is only one copy.*
@@ -25,7 +25,7 @@ Records come from two sources:
 
 | Part | Where it lives |
 |---|---|
-| Plugin: hooks, script, config, views, skills | Its own git repo, which is also its marketplace |
+| Plugin: hooks, script, config, setup skill | Its own git repo, which is also its marketplace |
 | Collector files and records | `.telemetry/` in each repo that was set up |
 | Repo ID | `.claude/settings.local.json` in the same repo |
 | Export settings | `~/.claude/settings.json` (recommended), or `.telemetry/export.json` |
@@ -63,21 +63,18 @@ dev-telemetry/
   config/
     export.json          section 3
     collector.yaml       section 3
-    views.sql            section 6
   skills/
     setup/SKILL.md       once per clone: check programs, ask whether to record the
                          conversation text, run init, show the export settings
-    report/SKILL.md      run the queries in DESIGN.md and summarize the results
 ```
 
 - **Programs it needs:** `bash`, `git`, `jq`, and `otelcol-contrib`, from the [OpenTelemetry
-  releases](https://github.com/open-telemetry/opentelemetry-collector-releases/releases). DuckDB
-  is needed only for reading. The plugin doesn't download programs. The setup skill reports what
-  is missing.
+  releases](https://github.com/open-telemetry/opentelemetry-collector-releases/releases). The
+  plugin doesn't download programs. The setup skill reports what is missing.
 - **Platforms:** macOS and Linux first. Windows would need different scripts.
 - **Setup runs only when the user types it,** not when Claude decides to.
-- **The script and views are copied** to `.telemetry/bin/` when a session starts, because the
-  plugin's own path changes with each update. The project's commands and people use the copy.
+- **The script is copied** to `.telemetry/bin/` when a session starts, because the plugin's own
+  path changes with each update. The project's commands and people use the copy.
 - **Set `version` in `plugin.json`,** so that people get a change only when it is released.
 
 ---
@@ -241,7 +238,6 @@ One script does everything. The hooks call it on five events. `hooks/hooks.json`
 #   dev-telemetry user-settings                     show the personal export settings
 #   dev-telemetry hook                              called by the plugin's hooks
 #   dev-telemetry record tests|evals key=value...   called by the project's commands
-#   dev-telemetry sql [duckdb args]                 query the records
 #   dev-telemetry stop                              stop this repo's collector
 umask 077
 warn() { echo "dev-telemetry: $1" >&2; exit 0; }
@@ -354,7 +350,7 @@ case "$cmd" in
          else {} end' <<<"$input" >> "$store/context.jsonl" ||
       notify "couldn't write a record"
     if [[ "$(jq -r '.hook_event_name' <<<"$input")" == SessionStart ]]; then
-      cp "$CLAUDE_PLUGIN_ROOT"/{scripts/dev-telemetry,config/views.sql} "$store/bin/"
+      cp "$CLAUDE_PLUGIN_ROOT/scripts/dev-telemetry" "$store/bin/"
       chmod u+x "$store/bin/dev-telemetry"
       start_collector
     fi ;;
@@ -367,7 +363,6 @@ case "$cmd" in
        + ($ARGS.positional | map(capture("^(?<key>[^=]+)=(?<value>.*)$"; "s")
             | .value |= (. as $s | try fromjson catch $s)) | from_entries)' \
       --args -- "$@" >> "$store/$kind.jsonl" || warn "couldn't write the $kind record" ;;
-  sql) cd "$store" && exec duckdb -init bin/views.sql "$@" ;;
   stop) running=$(collector) && kill "${running% *}" ;;
   *) warn "unknown command: $cmd" ;;
 esac
@@ -405,8 +400,8 @@ In `context.jsonl`, only one of the three text fields has a value on any line: `
 `UserPromptSubmit`, `reply` for `Stop`, and `answers` for `PostToolUse` after a dialog. `answers`
 is a list, with a `question`, `options`, and `answer` for each question.
 
-`v` is the format version. Raise it when a field changes meaning, and keep the views able to read
-older versions.
+`v` is the format version. Raise it when a field changes meaning, so that tools can tell old
+records from new ones.
 
 ### Test and eval records
 
@@ -422,8 +417,8 @@ The project's test and eval commands call `dev-telemetry record` (`DESIGN.md` se
 
 ### Shared keys
 
-- **Work item** is the branch. The views give each exported record the branch that the hooks last
-  saw in its session.
+- **Work item** is the branch. The hooks record it, and section 6 says how to match it to the
+  exported records.
 - **Commit** links test and eval results to the work. If the program also stores the commit with
   its own runs, a slower or worse run can be traced to the work that caused it.
 - **The commit is exact only when there are no uncommitted changes.** Otherwise, it names the
@@ -432,85 +427,38 @@ The project's test and eval commands call `dev-telemetry record` (`DESIGN.md` se
 
 ---
 
-## 6. Views
+## 6. Reading the records
 
-`config/views.sql`. Example queries are in `DESIGN.md` section 3.
+The plugin doesn't read the records. Tools that do need to know the following.
 
-```sql
-CREATE OR REPLACE MACRO otlp_attrs(a) AS map_from_entries(list_transform(
-  CAST(a AS JSON[]),
-  lambda x: {k: x->>'$.key', v: coalesce(x->>'$.value.stringValue', x->>'$.value.intValue',
-                                  x->>'$.value.doubleValue', x->>'$.value.boolValue')}));
+### Exported records
 
-CREATE OR REPLACE VIEW dev_context AS
-SELECT * FROM read_json('context.jsonl', format = 'newline_delimited', columns = {
-  v: 'INT', ts: 'TIMESTAMPTZ', session_id: 'VARCHAR', prompt_id: 'VARCHAR',
-  event: 'VARCHAR', branch: 'VARCHAR', commit: 'VARCHAR', prompt: 'VARCHAR',
-  reply: 'VARCHAR', answers: 'JSON'});
+- **Each line of `events.jsonl` and `metrics.jsonl` is one batch,** in OpenTelemetry's nested
+  JSON. The records are under `resourceLogs` or `resourceMetrics`, and their attributes are lists
+  of keys and values.
+- **To find a record's work item,** take the `branch` from the last `context.jsonl` line in the
+  same session at or before the record's time. A few startup events come before the first hook and
+  have no work item. None of them carry tokens.
+- **Take tokens and cost from events only.** The metrics report the same usage, so adding both
+  counts it twice. Use metrics for active time.
+- **Add metric values up.** Claude Code reports each one as the change since the last export, so
+  active time around a branch switch can be counted under the new branch.
 
-CREATE OR REPLACE VIEW dev_events AS
-WITH r AS (SELECT unnest(resourceLogs) AS r FROM read_json('events.jsonl',
-             format = 'newline_delimited', columns = {resourceLogs: 'JSON[]'})),
-     s AS (SELECT unnest(CAST(r->'$.scopeLogs' AS JSON[])) AS s FROM r),
-     l AS (SELECT unnest(CAST(s->'$.logRecords' AS JSON[])) AS l FROM s),
-     e AS (SELECT otlp_attrs(l->'$.attributes') AS a FROM l),
-     t AS (SELECT a, a['session.id'] AS session_id,
-                  a['event.timestamp']::TIMESTAMPTZ AS ts FROM e)
-SELECT t.*, c.branch AS work_item
-FROM t ASOF LEFT JOIN dev_context c
-  ON t.session_id = c.session_id AND t.ts >= c.ts;
+### Prompts and commits
 
-CREATE OR REPLACE VIEW dev_requests AS
-SELECT work_item, ts, session_id, a['prompt.id'] AS prompt_id, a['model'] AS model,
-       a['input_tokens']::BIGINT AS input, a['output_tokens']::BIGINT AS output,
-       a['cache_read_tokens']::BIGINT AS cache_read,
-       a['cache_creation_tokens']::BIGINT AS cache_write,
-       a['cost_usd']::DOUBLE AS cost_est_usd, a['duration_ms']::BIGINT AS ms
-FROM dev_events WHERE a['event.name'] = 'api_request';
+- **Not every prompt was typed by the user.** Scheduled tasks, background agents, and messages
+  from other sessions are recorded as prompts too.
+- **More than one prompt can share a `prompt_id`.** One sent in the middle of a turn may carry
+  that turn's ID, so add up the turn's work before joining prompts to it.
+- **A commit shows up as a change** in `commit` between two `context.jsonl` lines in a session. It
+  isn't always a new commit, because pulls, resets, and branch switches also change it. Check it
+  against `git log`.
+- **A commit made outside Claude Code** shows up at the next prompt, linked to that prompt, even
+  though the prompt didn't cause it.
 
-CREATE OR REPLACE VIEW dev_tools AS
-SELECT work_item, ts, session_id, a['prompt.id'] AS prompt_id, a['tool_name'] AS tool,
-       a['success'] = 'true' AS ok, a['duration_ms']::BIGINT AS ms
-FROM dev_events WHERE a['event.name'] = 'tool_result';
+### Tests and evals
 
-CREATE OR REPLACE VIEW dev_prompts AS
-SELECT branch AS work_item, ts, session_id, prompt_id, prompt
-FROM dev_context WHERE event = 'UserPromptSubmit';
-
-CREATE OR REPLACE VIEW dev_head_moves AS
-SELECT branch AS work_item, ts, session_id, prompt_id, previous, commit
-FROM (SELECT *, lag(commit) OVER (PARTITION BY session_id ORDER BY ts) AS previous
-      FROM dev_context)
-WHERE commit <> previous;
-
-CREATE OR REPLACE VIEW dev_metrics AS
-WITH r AS (SELECT unnest(resourceMetrics) AS r FROM read_json('metrics.jsonl',
-             format = 'newline_delimited', columns = {resourceMetrics: 'JSON[]'})),
-     s AS (SELECT unnest(CAST(r->'$.scopeMetrics' AS JSON[])) AS s FROM r),
-     m AS (SELECT unnest(CAST(s->'$.metrics' AS JSON[])) AS m FROM s),
-     p AS (SELECT m->>'$.name' AS name,
-                  unnest(CAST(m->'$.sum.dataPoints' AS JSON[])) AS p FROM m),
-     t AS (SELECT name,
-                  otlp_attrs(p->'$.attributes') AS a,
-                  make_timestamptz((p->>'$.timeUnixNano')::BIGINT // 1000) AS ts,
-                  coalesce(p->>'$.asDouble', p->>'$.asInt')::DOUBLE AS value FROM p),
-     k AS (SELECT *, a['session.id'] AS session_id FROM t)
-SELECT k.*, c.branch AS work_item
-FROM k ASOF LEFT JOIN dev_context c
-  ON k.session_id = c.session_id AND k.ts >= c.ts;
-
-CREATE OR REPLACE VIEW dev_tests AS
-SELECT * FROM read_json('tests.jsonl', format = 'newline_delimited', union_by_name = true);
-
-CREATE OR REPLACE VIEW dev_evals AS
-SELECT * FROM read_json('evals.jsonl', format = 'newline_delimited', union_by_name = true);
-```
-
-- **The time column is `ts`,** because `at` is a reserved word in DuckDB 2.
-- **A few startup events have no work item.** They are logged before the first hook runs, and none
-  of them carry tokens.
-- **A metric covers the time since the last export,** so active time around a branch switch can be
-  counted under the new branch.
+- **Use only clean records to compare commits,** and group dirty ones by `branch`.
 
 ---
 
@@ -566,14 +514,13 @@ folder. Still to check:
 - **Prompts sent in the middle of a turn:** does the hook run for them, and with which
   `prompt_id`?
 - **Claude's final messages and dialog answers:** these were added after the prototype. The script
-  handled made-up hook input for them, but they haven't been tried in a real session, and the
-  changed `dev_context` view hasn't been run. Does `PostToolUse` receive the answers in
-  `tool_response`, as the script expects?
+  handled made-up hook input for them, but they haven't been tried in a real session. Does
+  `PostToolUse` receive the answers in `tool_response`, as the script expects?
 - **Naming the repo that holds the port:** the script uses `lsof` for this. Where `lsof` isn't
   installed, as on some Linux systems, the warning doesn't name the repo.
 - **Sandboxed commands:** can a test command that Claude runs in the sandbox write to
   `.telemetry/`, especially from a worktree?
-- **The rest of the plugin:** the skills, the marketplace install, updates, and Linux.
+- **The rest of the plugin:** the setup skill, the marketplace install, updates, and Linux.
 
 ### To decide
 

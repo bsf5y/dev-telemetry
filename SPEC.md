@@ -1,4 +1,4 @@
-# Dev Telemetry - Measuring the Work of Building Software with Claude Code
+# Dev Telemetry - Recording the Work of Building Software with Claude Code
 
 *What Dev Telemetry must do. How it is used is in [DESIGN.md](DESIGN.md), and how it is built is
 in [ARCHITECTURE.md](ARCHITECTURE.md). Based on the Claude Code
@@ -10,20 +10,22 @@ in [ARCHITECTURE.md](ARCHITECTURE.md). Based on the Claude Code
 ## 1. Purpose and principles
 
 Dev Telemetry is a Claude Code plugin that records the sessions, tests, and evals that build a
-project. Its main question is what each piece of work costs, and whether it holds up. Any project
-can adopt it, and it works on one repo at a time: each repo has its own setup and its own records.
-It covers the work of building a project, not how the finished program behaves when it runs. A
-project that needs runtime telemetry plans that separately.
+project. Other tools can use the records to work out what each piece of work cost, and whether it
+held up. Any project can adopt it, and it works on one repo at a time: each repo has its own setup
+and its own records. It covers the work of building a project, not how the finished program
+behaves when it runs. A project that needs runtime telemetry plans that separately.
 
 Principles:
 
-- **Record, don't infer.** Dev Telemetry logs what happened. It doesn't interpret it, classify it,
-  or draw conclusions. Its job is to record enough for downstream tools to do that. The queries in
-  the other documents only count and add up what was recorded.
-- **Start from a question.** Record something only if an answer, here or in a downstream tool,
-  would change a prompt, a model, or how the work is done. Section 2 lists the questions.
+- **Logging only.** Dev Telemetry records what happened. It doesn't view, query, summarize,
+  interpret, or report on the records. Its job is to record enough for downstream tools, such as
+  other plugins or projects, to do that.
+- **Start from a question.** Record something only if a downstream tool could use it to answer a
+  question that would change a prompt, a model, or how the work is done. Section 2 lists the
+  questions.
 - **Plain text first.** Records are JSON lines that can be queried directly.
-- **Everything stays on this machine.** Nothing here sends data to a hosted service.
+- **Everything stays on this machine.** The plugin never sends records to a hosted service or puts
+  them in Claude's context. What a downstream tool does with them is up to that tool.
 - **Record every user prompt, in full.** Prompts are critical to understanding why things
   happened. Claude Code already keeps them in its own history, so this adds a copy, not a new kind
   of data. Section 4 covers the security concerns.
@@ -53,14 +55,19 @@ Principles:
   them, and in CI.
 - **An existing telemetry setup is never changed.**
 
+**Out of scope:** viewing, analyzing, and reporting on the records.
+
 **Out of scope for now:** sending telemetry to a common collector, or combining several projects.
 That may come later, as an addition or a separate plugin.
 
 ---
 
-## 2. What to measure
+## 2. Questions the records should support
 
-| Question | Measure | What it can change |
+Dev Telemetry doesn't answer these questions. It records what a downstream tool needs to answer
+them:
+
+| Question | What a tool could measure | What it can change |
 |---|---|---|
 | What did a feature cost? | Tokens, active time, and sessions per work item | How work is split up |
 | Is context used well? | Share of input read from cache; tokens per request | Session length, size of the docs |
@@ -68,8 +75,6 @@ That may come later, as an addition or a separate plugin.
 | Is the code healthy? | Test pass rate and duration per commit | Where to fix first |
 | Do agents get better? | Eval agreement and tokens per agent version | Whether to keep a prompt or model change |
 | How did the work reach its goal? | Change flow: the record that downstream tools need to work this out (section 2.1) | How work is briefed and steered |
-
-**Don't set targets for lines of code or commit counts.** They show activity, not progress.
 
 ### 2.1 Change flow
 
