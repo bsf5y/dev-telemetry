@@ -54,6 +54,24 @@ These also apply to every document except `README.md` and this file:
 - **Sources:** end a researched document with an unnumbered `## Sources` section: a bullet list of
   links, each with what it was used for. Join closely related links with ` | `.
 
-## Commits
+## Git
 
-Keep the subject line to 80 characters, and wrap the body at 98.
+- **Branches:** don't commit directly to `main` or `dev`. Start a short-lived branch from `dev`,
+  named for the change in lowercase words joined by hyphens, such as `refine-project-docs`.
+- **When to act:** during long-running development, commit to the working branch without asking
+  whenever a piece of work is complete. Otherwise, commit only when the user asks. Always wait to
+  be asked before pushing or merging.
+- **Before committing:** check `git status` and the diff. Stage files by name rather than with
+  `git add -A`, and leave out changes that aren't part of the work.
+- **One change per commit:** keep unrelated edits in separate commits. When a change affects more
+  than one document, commit them together so they never disagree.
+- **Messages:** use [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/):
+  `type(scope): description`, such as `docs(spec): clarify the privacy rules`. The scope is
+  optional. Use `feat`, `fix`, `docs`, `refactor`, `test`, `build`, `ci`, or `chore`, and mark a
+  breaking change with `!` before the colon. Start the description with a lowercase imperative
+  verb.
+- **Message length:** keep the whole subject line to 80 characters, and wrap the body at 98. Use
+  the body to say why when the subject doesn't make that clear.
+- **History:** don't amend or rebase pushed commits, force-push, or discard uncommitted work
+  unless the user asks.
+- **Never commit** secrets, machine-specific settings, or recorded telemetry data.
