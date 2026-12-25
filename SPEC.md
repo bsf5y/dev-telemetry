@@ -123,6 +123,8 @@ deleted.
 - **Sessions that weren't recorded live can be added later,** as far as Claude Code's own
   transcripts allow. No session is counted twice.
 - **Account details are removed** before anything is stored.
+- **Test and eval results are reported in one format,** which Dev Telemetry defines. Each project
+  puts its own results into that format. Supporting other formats is out of scope.
 - **Projects can add their own fields** to test and eval records.
 
 ---

@@ -415,8 +415,8 @@ The project's test and eval commands call `dev-telemetry record` (`DESIGN.md` se
 - **It works with any test runner.** It takes plain `key=value` pairs and fills in the commit and
   branch. A project can add its own fields, such as a hash of any other input that changes an
   agent's results, or a count of one kind of miss.
-- **It doesn't read JUnit XML or other report formats.** That would add a parser, and variations
-  between runners to keep up with. `DESIGN.md` section 2 shows how to get the counts from one.
+- **It is the only format.** The script doesn't read test runners' own reports. Each project turns
+  its results into these fields.
 - **Eval records hold counts only.** The labeled cases are fixtures.
 - **It never fails the caller,** and does nothing in a clone that isn't set up.
 
