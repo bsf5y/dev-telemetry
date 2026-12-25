@@ -97,6 +97,20 @@ if [ -x "$dt" ]; then "$dt" record tests passed=41 failed=1 skipped=0 ms=5200; f
 It works with any language or test runner, because the project reads the counts from its own
 runner. For anyone without the plugin, including CI, it does nothing.
 
+Many test runners can write a JUnit XML report. If yours does, `xmllint` can count the results,
+with `dt` set as above:
+
+```bash
+count() { xmllint --xpath "$1" report.xml; }
+failed=$(count 'count(//testcase[failure or error])')
+skipped=$(count 'count(//testcase[skipped])')
+passed=$(( $(count 'count(//testcase)') - failed - skipped ))
+ms=$(count 'round(sum(//testcase/@time) * 1000)')   # the tests' own times, added up
+if [ -x "$dt" ]; then
+  "$dt" record tests passed=$passed failed=$failed skipped=$skipped ms=$ms
+fi
+```
+
 - **Run the tests again right after a commit.** Tests that run before it are recorded against the
   previous commit. In a trial build, 20 of 22 test records were like this.
 - **If the run itself writes files to the repo,** check for uncommitted changes before it starts

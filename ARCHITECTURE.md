@@ -415,6 +415,8 @@ The project's test and eval commands call `dev-telemetry record` (`DESIGN.md` se
 - **It works with any test runner.** It takes plain `key=value` pairs and fills in the commit and
   branch. A project can add its own fields, such as a hash of any other input that changes an
   agent's results, or a count of one kind of miss.
+- **It doesn't read JUnit XML or other report formats.** That would add a parser, and variations
+  between runners to keep up with. `DESIGN.md` section 2 shows how to get the counts from one.
 - **Eval records hold counts only.** The labeled cases are fixtures.
 - **It never fails the caller,** and does nothing in a clone that isn't set up.
 
@@ -579,8 +581,6 @@ folder. Still to check:
   now it keeps running, and the warning in a second repo names the repo to stop it in. A
   `SessionEnd` hook isn't enough alone, because a crash can skip it and other sessions may still
   be open. **Decide at rollout step 3** (`SPEC.md` section 5), when two repos are in use.
-- **Test results from common formats:** should the script also read JUnit XML, which many test
-  runners can write, so that projects don't have to extract the counts?
 
 ---
 
