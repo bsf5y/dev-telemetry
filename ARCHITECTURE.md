@@ -103,6 +103,8 @@ record it exports.
     "OTEL_EXPORTER_OTLP_METRICS_ENDPOINT": "@URL@/v1/metrics",
     "OTEL_EXPORTER_OTLP_LOGS_PROTOCOL": "http/protobuf",
     "OTEL_EXPORTER_OTLP_LOGS_ENDPOINT": "@URL@/v1/logs",
+    "OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE": "delta",
+    "OTEL_METRICS_INCLUDE_SESSION_ID": "true",
     "OTEL_METRICS_INCLUDE_ACCOUNT_UUID": "false",
     "OTEL_METRICS_INCLUDE_VERSION": "true",
     "OTEL_LOG_USER_PROMPTS": "0",
@@ -118,6 +120,8 @@ record it exports.
   the full path, because a worktree doesn't have its own copy.
 - **The settings for each signal are there** so that `--settings` overrides any that the person
   already has.
+- **Two defaults are set for the same reason.** Section 6 relies on both: `delta` metrics can be
+  added up, and the session ID ties a record to its branch.
 - **`DEV_TELEMETRY_PORT` reaches the hooks,** so they can tell whether the session was started
   with this repo's settings, another repo's, or none.
 - **No content is in the export.** The hooks record the conversation text, so that the switch in
@@ -125,7 +129,8 @@ record it exports.
   unset, it follows the prompt setting.
 - **Settings managed by an organization still win,** and can send the export elsewhere.
 - **A plugin update can change these settings.** Running setup again rewrites the file, and keeps
-  the port and labels, including any labels the user added.
+  the port and labels, including any labels the user added. `init --new-port` changes only the
+  port, for when another program is using it.
 - **Don't use one repo's file in another repo.** The second repo's telemetry would carry the first
   one's ID and be stored there. The hook warns about this if the second repo is set up.
 
@@ -189,7 +194,7 @@ It runs from `.telemetry/`, because its output paths are relative.
 
 ## 4. Hooks and script
 
-One script does everything. The hooks call it on nine events. `hooks/hooks.json`:
+One script does everything. The hooks call it on ten events. `hooks/hooks.json`:
 
 ```json
 {
@@ -200,6 +205,10 @@ One script does everything. The hooks call it on nine events. `hooks/hooks.json`
     ],
     "UserPromptSubmit": [
       { "hooks": [{ "type": "command", "command": "bash",
+        "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/dev-telemetry", "hook"], "timeout": 5 }] }
+    ],
+    "PreToolUse": [
+      { "matcher": "AskUserQuestion", "hooks": [{ "type": "command", "command": "bash",
         "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/dev-telemetry", "hook"], "timeout": 5 }] }
     ],
     "PostToolUse": [
@@ -242,20 +251,45 @@ One script does everything. The hooks call it on nine events. `hooks/hooks.json`
 # Records development work in this repo's .telemetry/ folder. Never fails its caller.
 #   dev-telemetry init [--no-text|--text]           set up this clone; turn conversation text
 #                                                   off or on
+#   dev-telemetry init --new-port                   pick another port, and keep the ID and labels
 #   dev-telemetry hook                              called by the plugin's hooks
 #   dev-telemetry record tests|evals key=value...   called by the project's commands
 #   dev-telemetry stop                              stop this repo's collector
 umask 077
 warn() { echo "dev-telemetry: $1" >&2; exit 0; }
-notify() { jq -nc --arg m "dev-telemetry: $1" '{systemMessage: $m}'; }   # shown to the user
+
+# A hook may print only one JSON object, so messages for the user are collected and shown at exit.
+notice=""; newline=$'\n'
+notify() { notice+="${notice:+$newline}dev-telemetry: $1"; }
+show_notice() {   # the plain version is for when jq is missing
+  [[ -z "$notice" ]] || jq -nc --arg m "$notice" '{systemMessage: $m}' 2>/dev/null ||
+    printf '{"systemMessage":"%s"}\n' "$notice"
+}
+trap show_notice EXIT
+notify_once() {   # notify_once KIND MESSAGE: warn once per session about each kind of problem
+  # Claude Code ignores what these two events print, so leave the warning for the next event.
+  [[ "$event" != MessageDisplay && "$event" != Interrupt ]] || return 0
+  # The marker isn't in .telemetry/, because that may be what can't be written.
+  local seen="${TMPDIR:-/tmp}/dev-telemetry-$session-$1"
+  mkdir "$seen" 2>/dev/null || [[ ! -d "$seen" ]] || return 0
+  notify "$2"
+}
+cannot_record() {   # cannot_record KIND MESSAGE: warn, and stop
+  [[ "$cmd" == hook ]] || warn "$2"
+  notify_once "$1" "$2"; exit 0
+}
+
 git_() { git -C "$dir" "$@" 2>/dev/null; }
 setting() { jq -r --arg k "$1" '.env[$k] // empty' "$store/export.json" 2>/dev/null; }
 
 cmd="${1:-}"; shift
-dir=$PWD
+dir=$PWD; session=unknown; event=""
 if [[ "$cmd" == hook ]]; then
   input=$(cat)
-  dir=$(jq -r '.cwd' <<<"$input")
+  # Read these without jq, so that a missing jq can be reported.
+  [[ "$input" =~ \"session_id\":\ *\"([A-Za-z0-9_-]+)\" ]] && session=${BASH_REMATCH[1]}
+  [[ "$input" =~ \"hook_event_name\":\ *\"([A-Za-z]+)\" ]] && event=${BASH_REMATCH[1]}
+  dir=$(jq -r '.cwd' <<<"$input" 2>/dev/null); dir=${dir:-$PWD}
   start="${CLAUDE_PROJECT_DIR:-$dir}"
 else
   start=$dir
@@ -268,6 +302,8 @@ common=$(git -C "$start" rev-parse --path-format=absolute --git-common-dir 2>/de
 if [[ "$common" == */.git ]]; then root=${common%/.git}
 else root=$(git -C "$start" rev-parse --show-toplevel); fi
 store="$root/.telemetry"
+# If Claude has moved to a folder outside this repo, don't record that folder's branch and commit.
+[[ "$(git_ rev-parse --path-format=absolute --git-common-dir)" == "$common" ]] || dir=$start
 own="claude --settings \"$store/export.json\""   # how to start a session
 
 if [[ "$cmd" == init ]]; then
@@ -277,21 +313,27 @@ if [[ "$cmd" == init ]]; then
     --text) rm -f "$store/no-text" ;;
   esac
   # Keep the port and labels, but take any new settings from a plugin update. The copy of this
-  # script in .telemetry/bin has no template, so it leaves the file alone.
+  # script in .telemetry/bin has no template, so it leaves the file alone, except to change the
+  # port.
   template="$(dirname "$0")/../config/export.json"
+  [[ -f "$template" || "${1:-}" != --new-port ]] || template="$store/export.json"
   if [[ -f "$template" ]]; then
-    port=$(setting DEV_TELEMETRY_PORT); port=${port:-$((20000 + RANDOM % 12000))}
+    port=$(setting DEV_TELEMETRY_PORT)
+    [[ -n "$port" && "${1:-}" != --new-port ]] || port=$((20000 + RANDOM % 12000))
     labels=$(setting OTEL_RESOURCE_ATTRIBUTES)
     [[ "$labels" == *dev_telemetry.repo=* ]] ||
       labels+="${labels:+,}dev_telemetry.repo=$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')"
     new=$(jq --arg url "http://127.0.0.1:$port" --arg port "$port" --arg labels "$labels" \
-      '.env |= with_entries(.value |= (sub("@URL@"; $url) | sub("@PORT@"; $port)
-        | sub("@LABELS@"; $labels)))' "$template") &&
+      '.env |= with_entries(.value |= (sub("^(@URL@|http://127[.]0[.]0[.]1:[0-9]+)"; $url)
+         | sub("@LABELS@"; $labels)))
+       | .env.DEV_TELEMETRY_PORT = $port' "$template") &&
       printf '%s\n' "$new" > "$store/export.json"
   fi
 fi
 [[ -d "$store" ]] || exit 0                                 # this clone isn't set up
-git -C "$root" check-ignore -q "$store/events.jsonl" || warn ".telemetry/ isn't git-ignored"
+command -v jq >/dev/null || cannot_record jq "nothing is recorded, because jq isn't installed"
+git -C "$root" check-ignore -q "$store/events.jsonl" ||
+  cannot_record ignore "nothing is recorded, because .telemetry/ isn't git-ignored"
 
 now='def ms: . as $t | ($t | strftime("%Y-%m-%dT%H:%M:%S."))
   + ("00\($t * 1000 % 1000 | floor)" | .[-3:]) + "Z"; now | ms'
@@ -322,8 +364,8 @@ collector uses an old port. Run .telemetry/bin/dev-telemetry stop, then start a 
   fi
   command -v otelcol-contrib >/dev/null || { notify "otelcol-contrib isn't installed"; return; }
   if (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; then
-    notify "tokens aren't recorded, because another program is using port $port. To pick a new \
-port, exit, delete $store/export.json, and run /dev-telemetry:setup again"
+    notify "tokens aren't recorded, because another program is using port $port. Exit, run \
+.telemetry/bin/dev-telemetry init --new-port, then start a new session"
     return
   fi
   cd "$store" || return
@@ -349,6 +391,9 @@ case "$cmd" in
         branch: $branch, commit: $commit}
        + if .hook_event_name == "Interrupt" then {interrupt: {source, reason, via}} else {} end
        + if $text then {prompt, reply: .last_assistant_message,
+           questions: (if .hook_event_name == "PreToolUse" and .tool_name == "AskUserQuestion"
+             then .tool_input.questions | map({question, options: [.options[]?.label]})
+             else null end),
            answers: (if .tool_name == "AskUserQuestion" then
              ((.tool_response.answers? // .tool_input.answers) as $a | .tool_input.questions
               | map({question, options: [.options[]?.label], answer: $a[.question]}))
@@ -364,12 +409,11 @@ case "$cmd" in
              else null end)}
          else {} end
        # These events run often, so keep them only when they add text.
-       | select((.event | IN("PermissionRequest", "PostToolBatch", "MessageDisplay") | not)
-                or .plan != null or .feedback != null or .message != null)' \
-      <<<"$input" >> "$store/context.jsonl" || failed=1
-    event=$(jq -r '.hook_event_name' <<<"$input")
-    # A background hook's warning would go to Claude instead of the user, so it prints nothing.
-    [[ -z "${failed:-}" || "$event" == MessageDisplay ]] || notify "couldn't write a record"
+       | select((.event | IN("PreToolUse", "PermissionRequest", "PostToolBatch",
+                             "MessageDisplay") | not)
+                or .questions != null or .plan != null or .feedback != null
+                or .message != null)' \
+      <<<"$input" >> "$store/context.jsonl" || notify_once write "couldn't write a record"
     if [[ "$event" == SessionStart ]]; then
       cp "$CLAUDE_PLUGIN_ROOT/scripts/dev-telemetry" "$store/bin/"
       chmod u+x "$store/bin/dev-telemetry"
@@ -379,10 +423,13 @@ case "$cmd" in
     kind="${1:-}"; shift
     [[ "$kind" == tests || "$kind" == evals ]] || warn "unknown record: $kind"
     dirty=false; [[ -z "$(git_ status --porcelain)" ]] || dirty=true
+    # Store only plain numbers, true, and false as such. Hashes and versions stay as text.
     jq -nc --arg ts "$ts" --arg branch "$branch" --arg commit "$commit" --argjson dirty $dirty \
       '{v: 1, ts: $ts, commit: $commit, branch: $branch, dirty: $dirty}
        + ($ARGS.positional | map(capture("^(?<key>[^=]+)=(?<value>.*)$"; "s")
-            | .value |= (. as $s | try fromjson catch $s)) | from_entries)' \
+            | if (.key | IN("agent", "agent_version", "model") | not) and (.value
+                | test("^(true|false|-?(0|[1-9][0-9]{0,14})([.][0-9]+)?)$"))
+              then .value |= fromjson else . end) | from_entries)' \
       --args -- "$@" >> "$store/$kind.jsonl" || warn "couldn't write the $kind record" ;;
   stop) running=$(collector) && kill "${running% *}" ;;
   *) warn "unknown command: $cmd" ;;
@@ -392,6 +439,11 @@ exit 0
 
 - **It never gets in the way.** It always exits with 0, the hooks have short timeouts, and it
   prints only warnings. Anything else a hook printed would be added to Claude's context.
+- **It warns once per session about each problem** that stops it recording: `jq` is missing, git
+  doesn't ignore the folder, or a record can't be written. Empty marker folders in the system's
+  temp folder keep track of what was shown.
+- **It records the branch and commit of this repo only.** If Claude moves to a folder in another
+  repo, it uses the folder the session started in.
 - **It warns when a session starts without this repo's settings,** and shows the command to use.
   This is the main safeguard against lost tokens. It says nothing in a repo that isn't set up.
 - **It writes nothing if git doesn't ignore the folder.** The folder holds its own `.gitignore`,
@@ -406,6 +458,8 @@ exit 0
 - **It runs when a turn is interrupted,** to record who or what stopped it and why. This isn't
   conversation text, so it is recorded even when the text is turned off. It needs Claude Code
   2.1.335 or later, so `plugin.json` must require at least that version.
+- **It runs before `AskUserQuestion`,** to record the question and its option labels, even if the
+  user then dismisses the dialog.
 - **It runs after `AskUserQuestion`,** because an answer picked in a dialog goes back to Claude as
   a tool result, not as a prompt. It records the question, the option labels, and the answer.
 - **It runs when Claude asks for permission,** to record a plan as it is presented, even if the
@@ -428,8 +482,8 @@ Everything is stored as JSON lines in `.telemetry/`:
 | File | Written by | Fields |
 |---|---|---|
 | `events.jsonl`, `metrics.jsonl` | The collector | Claude Code's export, in OpenTelemetry's format |
-| `context.jsonl` | The hooks | `v`, `ts`, `session_id`, `prompt_id`, `event`, `branch`, `commit`, `interrupt`, and, unless turned off, `prompt`, `reply`, `message`, `answers`, `plan`, `feedback` |
-| `imported.jsonl` | The import script (section 7), not written yet | One line per request and tool call, in a format still to be decided |
+| `context.jsonl` | The hooks | `v`, `ts`, `session_id`, `prompt_id`, `event`, `branch`, `commit`, `interrupt`, and, unless turned off, `prompt`, `reply`, `message`, `questions`, `answers`, `plan`, `feedback` |
+| `imported.jsonl` | The import script (section 7), not written yet | One line per request and tool call, and any conversation text that was missed, in a format still to be decided |
 | `tests.jsonl` | The project's test command | `v`, `ts`, `commit`, `branch`, `dirty`, plus `passed`, `failed`, `skipped`, `ms` |
 | `evals.jsonl` | The project's eval command, if it builds agents | The same first five, plus `agent`, `agent_version`, `model`, `cases`, `agreed`, `input`, `output`, `cache_read`, `cache_write` |
 
@@ -440,6 +494,7 @@ In `context.jsonl`, only one of the text fields has a value on any line:
 | `prompt` | `UserPromptSubmit` | The prompt |
 | `reply` | `Stop` | Claude's final message |
 | `message` | `MessageDisplay` | One piece of a message: the message's `id`, the piece's `index`, whether it is the `final` piece, and its `text` |
+| `questions` | `PreToolUse`, before a dialog | A list, with a `question` and its `options` for each question |
 | `answers` | `PostToolUse`, after a dialog | A list, with a `question`, `options`, and `answer` for each question |
 | `plan` | `PermissionRequest`, for a plan | The plan, as it was presented |
 | `feedback` | `PostToolBatch`, for a plan or a rejected call | A list, with the `tool`, `tool_use_id`, and `text` that Claude received for each call |
@@ -460,6 +515,10 @@ The project's test and eval commands call `dev-telemetry record` (`DESIGN.md` se
 - **It works with any test runner.** It takes plain `key=value` pairs and fills in the commit and
   branch. A project can add its own fields, such as a hash of any other input that changes an
   agent's results, or a count of one kind of miss.
+- **Only plain numbers, `true`, and `false` are converted.** Everything else is stored as text,
+  including numbers with an exponent, a leading zero, or more than 15 whole digits. `agent`,
+  `agent_version`, and `model` are always text, so version `1.10` doesn't become 1.1. A hash made
+  only of digits can still look like a number, so give it a prefix, such as `sha-`.
 - **It is the only format.** The script doesn't read test runners' own reports. Each project turns
   its results into these fields.
 - **Eval records hold counts only.** The labeled cases are fixtures.
@@ -495,7 +554,7 @@ The plugin doesn't read the records. Tools that do need to know the following.
   active time around a branch switch can be counted under the new branch.
 
 - **Include `imported.jsonl`** if it exists. It holds the requests and tool calls that the export
-  missed, and has no cost estimates.
+  missed, and any conversation text from before the hooks were running. It has no cost estimates.
 
 ### Prompts and commits
 
@@ -514,6 +573,9 @@ The plugin doesn't read the records. Tools that do need to know the following.
   background.
 - **Claude's final message is recorded twice:** in pieces as `message`, and whole as `reply`. Use
   `reply` for the final message, and `message` for the rest.
+- **A question is recorded twice if it was answered:** in `questions` when it was asked, and in
+  `answers` with the reply. If the same prompt has no `answers` line for it, the user dismissed it
+  or the turn ended first.
 - **An interrupted turn has an `Interrupt` line and no `Stop` line.** A turn with neither may have
   ended with an API error, an exit, or `Ctrl+Enter`, which Claude Code doesn't report as an
   interrupt.
@@ -527,7 +589,8 @@ The plugin doesn't read the records. Tools that do need to know the following.
 ## 7. Sessions the export missed
 
 As a fallback, a small script can count a session from the transcript that Claude Code keeps on
-this machine, and write one line per request and tool call to `.telemetry/imported.jsonl`.
+this machine, and write one line per request and tool call to `.telemetry/imported.jsonl`. It
+also adds conversation text that the hooks missed, within the limits below.
 
 - **Prefer the export.** The transcript format is internal to Claude Code and can change. It also
   has no cost estimate, so a work item's cost covers only the exported sessions.
@@ -595,6 +658,9 @@ own, and a worktree wrote to its main clone's folder. Still to check:
   for subagents?
 - **Plans in the `/plan` sidebar:** Claude Code carries these out without calling `ExitPlanMode`,
   so they aren't recorded. Is there another way to get them?
+- **Changes from the final review:** recording a question before it is answered, the once per
+  session warnings, `init --new-port`, and ignoring other repos' folders have only been run on
+  made-up input. Does `PreToolUse` run for a question that the user then dismisses?
 - **Sandboxed commands:** can a test command that Claude runs in the sandbox write to
   `.telemetry/`, especially from a worktree?
 - **Setup run again after an update:** `init` now rewrites `.telemetry/export.json`, which was

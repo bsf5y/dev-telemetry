@@ -45,7 +45,12 @@ here instead of to your usual place. Other sessions aren't affected. If you set
 `.telemetry/export.json`, separated by commas. Setup keeps them.
 
 **After a plugin update that changes the export settings,** run `/dev-telemetry:setup` again. It
-updates the repo's settings, and keeps its port, ID, and labels.
+updates the repo's settings, and keeps its port, ID, and labels. **After one that changes the
+collector's settings,** run `.telemetry/bin/dev-telemetry stop`, then start a new session. The
+release notes should say when either is needed.
+
+**If the plugin warns that another program is using the port,** exit, run
+`.telemetry/bin/dev-telemetry init --new-port`, and start a new session. The ID and labels stay.
 
 Each clone is set up separately. Git worktrees share the main clone's `.telemetry/`.
 
@@ -66,7 +71,8 @@ claude --settings .telemetry/export.json
 ```
 
 The plugin starts this repo's collector if it isn't running. Each repo has its own port and
-collector, so you can work in several repos at once.
+collector, so you can work in several repos at once. **The collector keeps running after the
+session ends,** until you run `.telemetry/bin/dev-telemetry stop` or restart the machine.
 
 - **If you forget the settings,** conversation text, branches, commits, and interrupts are still
   recorded, but tokens, tool calls, and active time aren't. The plugin warns you when the session
@@ -113,8 +119,10 @@ does nothing.
 ### Sessions that weren't recorded
 
 Tokens and tool calls that were missed, such as when a session was started without the repo's
-settings, can be added later from Claude Code's own transcripts. **Claude Code deletes those after
-30 days by default.** The import script isn't written yet (`ARCHITECTURE.md` section 7).
+settings, can be added later from Claude Code's own transcripts. So can conversation text from
+before the plugin was recording, such as the start of the session that ran the setup, unless the
+text is turned off. **Claude Code deletes transcripts after 30 days by default.** The import
+script isn't written yet (`ARCHITECTURE.md` section 7).
 
 ---
 

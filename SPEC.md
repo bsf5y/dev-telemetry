@@ -139,7 +139,7 @@ interrupts by sending queued messages with `Ctrl+Enter`.
 | Tool calls | Tool name, whether it succeeded, duration, and whether it was accepted or rejected |
 | Commits | Hash, time, session, branch, and the prompt it was recorded under [1] |
 | Test runs | Time, commit, branch, passed, failed, and skipped counts, and duration |
-| Eval runs | Time, commit, agent and its version, model, cases, how many agreed, and tokens |
+| Eval runs | Time, commit, branch, agent and its version, model, cases, how many agreed, and tokens |
 
 [1] Usually the prompt that led to it. A commit made outside Claude Code is recorded under the
 next prompt. A pull, reset, or branch switch is also recorded as a change of commit, so a
