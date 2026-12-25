@@ -95,6 +95,16 @@ These also apply to every document except `README.md` and this file:
   verb.
 - **Message length:** keep the whole subject line to 80 characters, and wrap the body at 98. Use
   the body to say why when the subject doesn't make that clear.
+- **Merging:** merge a finished branch into `dev` with `git merge --no-ff`, so there is always a
+  merge commit. Use a subject such as `docs: merge the final review fixes`.
+- **Merge commit body:** review everything the branch changed, so that the merge can be understood
+  without reading its commits. Work from the full diff and log against `dev`, not from memory:
+  - Start with the branch name, the number of commits, and what kind of files changed.
+  - Group the changes by topic, not by commit, under short plain headings with bullets. Give the
+    reason for each change, and describe the end result, not steps that were later undone.
+  - Point out any earlier decision or rule that the branch reverses.
+  - Say what was tested and how, and what wasn't.
+  - End with what is still open or undecided.
 - **History:** don't amend or rebase pushed commits, force-push, or discard uncommitted work
   unless the user asks.
 - **Never commit** secrets, machine-specific settings, or recorded telemetry data.
