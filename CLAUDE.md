@@ -20,7 +20,7 @@ Treat this repo as the whole project until the user says otherwise.
 ## Files
 
 - `README.md`: A short introduction for people new to the project: what it is, its status, and
-  where to read more. Update it when the status or the basic steps change.
+  where to read more.
 - `docs/telemetry-background.md`: A survey of existing tools and the gaps they leave. It is
   written as if it came before `SPEC.md`, so don't add references to the spec.
 - `SPEC.md`: What Dev Telemetry must do: principles, what to record, and privacy.
@@ -30,6 +30,28 @@ Treat this repo as the whole project until the user says otherwise.
 
 Keep each concern in its own file, and point to the others instead of repeating them. `SPEC.md`
 and `ARCHITECTURE.md` each end with their own open questions.
+
+## Keeping the documents current
+
+A change isn't complete until the documents match it. Update them in the same commit as the code
+or decision that affects them.
+
+| When this changes | Update |
+|---|---|
+| What is recorded, privacy, principles, or the rollout | `SPEC.md` |
+| Setup, commands, warnings, or anything else a user does or sees | `DESIGN.md` |
+| Layout, settings, hooks, scripts, or record formats | `ARCHITECTURE.md` |
+| Status, requirements, basic steps, or the summary of what is recorded | `README.md` |
+| The files, tooling, or status described here | `CLAUDE.md` |
+
+- **Check all of them:** one change often affects several. Search for the old names, behavior, and
+  section numbers, and fix every mention.
+- **The spec leads:** if the work needs something `SPEC.md` doesn't allow, ask the user before
+  changing the spec. Don't rewrite it to match the code.
+- **Close open items:** when something is built, tested, or decided, remove it from the open
+  questions and record the result where it belongs. Only call something tested if it was.
+- **One copy of the code:** once a code block in `ARCHITECTURE.md` is saved as a file, replace the
+  block with a pointer to the file.
 
 ## Document formatting
 
