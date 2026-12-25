@@ -45,7 +45,15 @@ running, it drops the data. No prompts or other content are in the export. To un
 block.
 
 **If you'd rather not, or you already export telemetry somewhere,** skip step 3 and start sessions
-with `--settings` (section 2).
+with `--settings` (section 2). **Those sessions then report here, not to your usual place.**
+
+**If you already set `OTEL_RESOURCE_ATTRIBUTES`,** such as for a team label, the repo's ID
+replaces it for every session in this repo. To keep your labels, add them to the same variable in
+the repo's `.claude/settings.local.json`, separated by commas.
+
+**After a plugin update that changes the export settings,** run `/dev-telemetry:setup` again. It
+updates the repo's settings and keeps its port and ID. If you added the block to your personal
+settings, replace it with the new one.
 
 Each clone is set up separately. Git worktrees share the main clone's `.telemetry/`.
 

@@ -127,6 +127,9 @@ Both ways of turning on the export use the plugin's `config/export.json`, with `
   section 4 controls all of it. Keep `OTEL_LOG_ASSISTANT_RESPONSES` at `0` explicitly: if it is
   unset, it follows the prompt setting.
 - **Settings managed by an organization still win,** and can send the export elsewhere.
+- **A plugin update can change this file.** Running setup again rewrites `.telemetry/export.json`
+  with the same port. The personal settings are the user's, so they have to replace that block
+  themselves.
 
 ### Repo ID
 
@@ -279,8 +282,13 @@ if [[ "$cmd" == init ]]; then
     --no-text) touch "$store/no-text" || warn "couldn't turn the conversation text off" ;;
     --text) rm -f "$store/no-text" ;;
   esac
-  [[ -f "$store/export.json" ]] ||
-    export_settings $((20000 + RANDOM % 12000)) > "$store/export.json"
+  # Keep the port, but take any new settings from a plugin update. The copy of this script in
+  # .telemetry/bin has no template, so it leaves the file alone.
+  if [[ -f "$(dirname "$0")/../config/export.json" ]]; then
+    port=$(jq -r '.env.DEV_TELEMETRY_PORT // empty' "$store/export.json" 2>/dev/null)
+    new=$(export_settings "${port:-$((20000 + RANDOM % 12000))}") &&
+      printf '%s\n' "$new" > "$store/export.json"
+  fi
   if [[ -z "$(repo_id)" ]]; then
     mkdir -p "$root/.claude"
     [[ -s "$local_settings" ]] || echo '{}' > "$local_settings"
@@ -520,6 +528,8 @@ folder. Still to check:
   installed, as on some Linux systems, the warning doesn't name the repo.
 - **Sandboxed commands:** can a test command that Claude runs in the sandbox write to
   `.telemetry/`, especially from a worktree?
+- **Setup run again after an update:** `init` now rewrites `.telemetry/export.json`, which was
+  added after the prototype. Does it work through the setup skill?
 - **The rest of the plugin:** the setup skill, the marketplace install, updates, and Linux.
 
 ### To decide

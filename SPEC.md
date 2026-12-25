@@ -47,13 +47,17 @@ Principles:
   never adds to another's records, even when both are open.
 - **Other projects' records are dropped.** If another project's telemetry reaches this repo's
   collector, it is never stored.
-- **Setup never edits personal settings.** It may recommend a change, and says what else that
-  change affects. It doesn't start anything that serves other projects.
+- **The plugin changes only its own settings.** It never edits the user's personal settings, and
+  in the clone's local settings it only adds an ID. Setup may recommend a change, and says what
+  else that change affects. It doesn't start anything that serves other projects.
+- **No settings are assumed to stay the same.** The user can change theirs at any time, and a
+  plugin update can change the plugin's.
 - **Only the plugin is shared.** Projects don't keep their own copies of its code in git, so
   updating the plugin updates them all.
 - **Contributors without the plugin aren't affected.** The project's commands work the same for
   them, and in CI.
-- **An existing telemetry setup is never changed.**
+- **An existing telemetry setup is left in place,** but the plugin's settings can override it for
+  sessions in a repo that was set up. `DESIGN.md` section 1 says when.
 
 **Out of scope:** viewing, analyzing, and reporting on the records.
 
