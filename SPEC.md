@@ -185,6 +185,7 @@ prompts aren't recorded in full.
 | 2. With the first tests and evals | Test and eval records | Each run adds one line with the right commit and branch |
 | 3. A second repo | Nothing new | Both work at once, and neither has any of the other's records |
 | 4. Another person | A published plugin | Someone else sets it up from the README alone |
+| 5. When missed sessions matter | Importing sessions from Claude Code's transcripts | An imported session shows up under its branch, and importing it again adds nothing |
 
 ---
 

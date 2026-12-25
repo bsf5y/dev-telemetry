@@ -401,6 +401,7 @@ Everything is stored as JSON lines in `.telemetry/`:
 |---|---|---|
 | `events.jsonl`, `metrics.jsonl` | The collector | Claude Code's export, in OpenTelemetry's format |
 | `context.jsonl` | The hooks | `v`, `ts`, `session_id`, `prompt_id`, `event`, `branch`, `commit`, and, unless turned off, `prompt`, `reply`, `answers` |
+| `imported.jsonl` | The import script (section 7), not written yet | One line per request and tool call, in a format still to be decided |
 | `tests.jsonl` | The project's test command | `v`, `ts`, `commit`, `branch`, `dirty`, plus `passed`, `failed`, `skipped`, `ms` |
 | `evals.jsonl` | The project's eval command, if it builds agents | The same first five, plus `agent`, `agent_version`, `model`, `cases`, `agreed`, `input`, `output`, `cache_read`, `cache_write` |
 
@@ -451,6 +452,9 @@ The plugin doesn't read the records. Tools that do need to know the following.
   counts it twice. Use metrics for active time.
 - **Add metric values up.** Claude Code reports each one as the change since the last export, so
   active time around a branch switch can be counted under the new branch.
+
+- **Include `imported.jsonl`** if it exists. It holds the requests and tool calls that the export
+  missed, and has no cost estimates.
 
 ### Prompts and commits
 
@@ -530,6 +534,7 @@ folder. Still to check:
   `.telemetry/`, especially from a worktree?
 - **Setup run again after an update:** `init` now rewrites `.telemetry/export.json`, which was
   added after the prototype. Does it work through the setup skill?
+- **The import script** (section 7) isn't written.
 - **The rest of the plugin:** the setup skill, the marketplace install, updates, and Linux.
 
 ### To decide

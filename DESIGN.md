@@ -112,6 +112,12 @@ does nothing.
 - **If the run itself writes files to the repo,** check for uncommitted changes before it starts
   and pass `dirty=true` or `dirty=false`. Otherwise its own output makes the record look dirty.
 
+### Sessions that weren't recorded
+
+Tokens and tool calls that were missed, such as when another repo held the port, can be added
+later from Claude Code's own transcripts. **Claude Code deletes those after 30 days by default.**
+The import script isn't written yet (`ARCHITECTURE.md` section 7).
+
 ---
 
 ## 3. Using the records
