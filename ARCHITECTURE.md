@@ -16,12 +16,13 @@ the block with a pointer to the file, so there is only one copy.*
 The plugin works on one repo at a time. Its records are in `.telemetry/` at the root of that repo,
 and it stores nothing from other projects.
 
-Records come from two sources:
+Records come from three sources:
 
 - **Claude Code's telemetry export** supplies tokens, tool calls, and active time. It goes to a
   collector that belongs to this repo, which removes account details and writes files.
 - **The plugin's hooks** supply the conversation text (prompts, Claude's final messages, and
   answers to its questions), the branch, and the commit. A hook also starts the collector.
+- **The project's own commands** supply test and eval results, by calling the plugin's script.
 
 | Part | Where it lives |
 |---|---|
