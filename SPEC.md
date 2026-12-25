@@ -27,8 +27,11 @@ Principles:
 - **Record every user prompt, in full.** Prompts are critical to understanding why things
   happened. Claude Code already keeps them in its own history, so this adds a copy, not a new kind
   of data. Section 4 covers the security concerns.
-- **Leave out other content.** No model output, tool input or output, or file contents. Other
-  records hold IDs, counts, times, versions, and error types.
+- **Record what each prompt was answering.** That means the final message of each of Claude's
+  turns, and the questions it asks in a dialog with the user's answers. Without them, a prompt
+  such as "yes, do that" can't be understood later.
+- **Leave out other content.** No other model output, tool input or output, or file contents.
+  Other records hold IDs, counts, times, versions, and error types.
 - **Telemetry never blocks the work.** If a record can't be written, warn once and carry on.
 - **Tokens are the main cost unit.** On a subscription, dollar figures are only an estimate at
   list prices. They are useful for comparing models, not as a bill.
@@ -81,6 +84,7 @@ evidence that a downstream tool would need:
 | A downstream tool may ask | What to record |
 |---|---|
 | What was the user trying to achieve, and did that change? | Every user prompt, in full and in order |
+| What was the user replying to? | The final message of each turn, and each question asked in a dialog with its answer |
 | Why did the user ask for each step or change of direction? | The same prompts, with their times and session |
 | How did the user's input shape the result? | Which requests and tool calls each prompt set off, and which tool calls were accepted or rejected |
 | Which prompts led to which commit? | Commits, with their time, session, and branch |
@@ -88,10 +92,12 @@ evidence that a downstream tool would need:
 **What Claude Code provides:** a plugin's hooks receive each prompt in full, with a `prompt_id`.
 The telemetry export puts the same ID on the requests and tool calls that the prompt set off, and
 its `tool_decision` events show whether a tool call was accepted or rejected. The hooks can also
-note the branch and commit after each command, which ties a commit to its prompt.
+note the branch and commit after each command, which ties a commit to its prompt. They also
+receive the final message of each turn, and the questions and answers from a dialog.
 
-**What is missing:** what the user was replying to. A prompt such as "yes, do that" means little
-without it. Section 6 covers this.
+**What is left out:** anything Claude writes before the final message of a turn, and the last
+message of a turn that the user interrupts. Claude Code's own transcript has these until it is
+deleted.
 
 ---
 
@@ -101,6 +107,8 @@ without it. Section 6 covers this.
 |---|---|
 | Session activity | Work item, session, time, and active time |
 | User prompts | Full text, time, session, and the requests and tool calls each one set off |
+| Claude's final messages | Full text of the last message in each turn, time, session, and prompt |
+| Answers to Claude's questions | The question, its options, the user's answer, time, session, and prompt |
 | Model requests | Model, tokens (input, output, cache read, and cache write), estimated cost, and duration |
 | Tool calls | Tool name, whether it succeeded, duration, and whether it was accepted or rejected |
 | Commits | Hash, time, session, branch, and the prompt that led to it |
@@ -124,26 +132,33 @@ without it. Section 6 covers this.
 - **Never commit telemetry.** Records stay in the repo's folder, which git must ignore. This
   matters most in a public repo. If git doesn't ignore it, nothing is recorded.
 - **Only the user's account can read the records.**
-- **Record no content except user prompts.** If a one-off debugging session needs more, remove
-  that session's records afterwards.
+- **Record no content except the conversation text:** user prompts, Claude's final messages, and
+  its questions with the user's answers. If a one-off debugging session needs more, remove that
+  session's records afterwards.
+- **Each clone can turn the conversation text off.** One switch covers all of it. Everything else
+  is still recorded.
 - **Before sharing numbers in an issue or doc,** share totals, not raw lines. Times and branch
   names can still say something about the work.
 - **It is safe to delete.** Removing the records loses history but breaks nothing.
 
-### 4.1 Recorded prompts
+### 4.1 Recorded conversation text
 
-Prompts can hold sensitive text. These concerns are handled here, not by leaving prompts out:
+Prompts, final messages, and answers can hold sensitive text. **Claude's messages can also quote
+code, file contents, or secrets that the user never typed.** The text is recorded by default, and
+these concerns are handled as follows:
 
-| Concern | Handling now | Still open |
-|---|---|---|
-| A prompt includes a password, key, or other secret | The files are local, git-ignored, and private to the user | Whether to redact known secret patterns before writing |
-| A prompt includes personal or client details, or pasted text | Same, and only repos that were set up are recorded | Whether a repo can be set up without recording prompts |
-| Prompts outlive Claude Code's own copy, which it deletes after 30 days by default | Delete `.telemetry/` when it is no longer needed | How long to keep prompts |
-| The files are read by other users, backups, or sync tools | File permissions keep other users out | Whether to exclude the records from backups |
-| Prompts are shared along with the numbers | Share totals, not raw lines | None |
+| Concern | Handling |
+|---|---|
+| It includes a password, key, or other secret | The files are local, git-ignored, and private to the user. **Secrets aren't redacted** [1] |
+| It includes personal or client details, or pasted text | Same, and only repos that were set up are recorded. For sensitive work, turn the text off |
+| It outlives Claude Code's own copy, which is deleted after 30 days by default | It is kept until the user deletes it. There is no time limit [2] |
+| The files are read by other users, backups, or sync tools | File permissions keep other users out. Backups aren't excluded, and the setup says so [3] |
+| It is shared along with the numbers | Share totals, not raw lines |
 
-Keeping prompts for longer than Claude Code does is also a benefit: the reasons behind older work
-stay available.
+[1] Patterns miss many secrets, so redacting would give false confidence. It would also mean that
+prompts aren't recorded in full.
+[2] Keeping the text is a benefit: the reasons behind older work stay available.
+[3] The records can't be recreated if they are lost, and each backup tool is set up differently.
 
 ---
 
@@ -151,7 +166,7 @@ stay available.
 
 | Step | Add | Done when |
 |---|---|---|
-| 1. One repo | Session recording | A session shows up under its branch, with no email address in the files |
+| 1. One repo | Session recording, and the switch for conversation text | A session shows up under its branch, with no email address in the files. With the text turned off, none is stored |
 | 2. With the first tests and evals | Test and eval records | Each run adds one line with the right commit and branch |
 | 3. A second repo | Nothing new | Both work at once, and neither has any of the other's records |
 | 4. Another person | A published plugin | Someone else sets it up from the README alone |
@@ -160,11 +175,8 @@ stay available.
 
 ## 6. Open questions
 
-- **Context for short prompts:** should Claude's replies be recorded too, so that a downstream
-  tool can tell what the user was answering? Section 1 leaves them out for now. A `message.uuid`
-  on most prompts points to Claude Code's own transcript, but only until that is deleted.
-- **Securing recorded prompts:** which of the open items in section 4.1 are worth doing, and which
-  come before the first recorded session?
+None right now. Open questions about how it is built are in
+[ARCHITECTURE.md](ARCHITECTURE.md) section 9.
 
 ---
 
@@ -172,5 +184,5 @@ stay available.
 
 - [Claude Code monitoring](https://code.claude.com/docs/en/monitoring-usage): the events and
   metrics available, and what they leave out by default.
-- [Claude Code hooks](https://code.claude.com/docs/en/hooks): the prompt text and `prompt_id` that
-  hooks receive.
+- [Claude Code hooks](https://code.claude.com/docs/en/hooks): the prompt text, `prompt_id`,
+  final message, and answers that hooks receive.

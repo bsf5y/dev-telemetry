@@ -3,7 +3,8 @@
 *How Dev Telemetry is built. What it must do is in [SPEC.md](SPEC.md), and how it is used is in
 [DESIGN.md](DESIGN.md). If this file disagrees with `SPEC.md`, the spec wins. The code here was
 tested as a prototype plugin on macOS, with Claude Code 2.1.358, OpenTelemetry Collector 0.167.0,
-and DuckDB 2.0.1. Section 9 lists what that test didn't cover. Reviewed December 25, 2026.*
+and DuckDB 2.0.1. Section 9 lists what that test didn't cover, including later additions. Reviewed
+December 25, 2026.*
 
 *Note for agents: the code blocks here are starting points. Once one is saved as a file, replace
 the block with a pointer to the file, so there is only one copy.*
@@ -19,7 +20,8 @@ Records come from two sources:
 
 - **Claude Code's telemetry export** supplies tokens, tool calls, and active time. It goes to a
   collector that belongs to this repo, which removes account details and writes files.
-- **The plugin's hooks** supply the prompts, branch, and commit. A hook also starts the collector.
+- **The plugin's hooks** supply the conversation text (prompts, Claude's final messages, and
+  answers to its questions), the branch, and the commit. A hook also starts the collector.
 
 | Part | Where it lives |
 |---|---|
@@ -41,7 +43,7 @@ it doesn't matter if the plugin is installed for every project.
   settings, a repo's settings files are allowed to set it.
 - **Why `--settings` is still an option:** it gives a repo its own port, so that two repos can
   record tokens at once. It also suits people whose personal settings already export elsewhere.
-- **Why hooks record the prompts, branch, and commit:** they still work when the export is off or
+- **Why hooks record the text, branch, and commit:** they still work when the export is off or
   the collector isn't running. They also follow a branch switch during a session, which a label
   set at the start can't.
 - **Why worktrees share a folder:** a feature's records would otherwise be lost when its worktree
@@ -63,7 +65,8 @@ dev-telemetry/
     collector.yaml       section 3
     views.sql            section 6
   skills/
-    setup/SKILL.md       once per clone: check programs, run init, show the export settings
+    setup/SKILL.md       once per clone: check programs, ask whether to record the
+                         conversation text, run init, show the export settings
     report/SKILL.md      run the queries in DESIGN.md and summarize the results
 ```
 
@@ -123,7 +126,8 @@ Both ways of turning on the export use the plugin's `config/export.json`, with `
 - **The settings for each signal are there** so that `--settings` overrides any that the person
   already has.
 - **`DEV_TELEMETRY_PORT` reaches the hooks,** so they can tell whether the session is exporting.
-- **No content is in the export.** Keep `OTEL_LOG_ASSISTANT_RESPONSES` at `0` explicitly: if it is
+- **No content is in the export.** The hooks record the conversation text, so that the switch in
+  section 4 controls all of it. Keep `OTEL_LOG_ASSISTANT_RESPONSES` at `0` explicitly: if it is
   unset, it follows the prompt setting.
 - **Settings managed by an organization still win,** and can send the export elsewhere.
 
@@ -198,7 +202,7 @@ It runs from `.telemetry/`, because its output paths are relative.
 
 ## 4. Hooks and script
 
-One script does everything. The hooks call it on four events. `hooks/hooks.json`:
+One script does everything. The hooks call it on five events. `hooks/hooks.json`:
 
 ```json
 {
@@ -212,11 +216,15 @@ One script does everything. The hooks call it on four events. `hooks/hooks.json`
         "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/dev-telemetry", "hook"], "timeout": 5 }] }
     ],
     "PostToolUse": [
-      { "matcher": "Bash", "hooks": [{ "type": "command", "command": "bash",
+      { "matcher": "Bash|AskUserQuestion", "hooks": [{ "type": "command", "command": "bash",
         "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/dev-telemetry", "hook"], "timeout": 5 }] }
     ],
     "PostToolUseFailure": [
       { "matcher": "Bash", "hooks": [{ "type": "command", "command": "bash",
+        "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/dev-telemetry", "hook"], "timeout": 5 }] }
+    ],
+    "Stop": [
+      { "hooks": [{ "type": "command", "command": "bash",
         "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/dev-telemetry", "hook"], "timeout": 5 }] }
     ]
   }
@@ -228,7 +236,8 @@ One script does everything. The hooks call it on four events. `hooks/hooks.json`
 ```bash
 #!/usr/bin/env bash
 # Records development work in this repo's .telemetry/ folder. Never fails its caller.
-#   dev-telemetry init                              set up this clone
+#   dev-telemetry init [--no-text|--text]           set up this clone; turn conversation text
+#                                                   off or on
 #   dev-telemetry user-settings                     show the personal export settings
 #   dev-telemetry hook                              called by the plugin's hooks
 #   dev-telemetry record tests|evals key=value...   called by the project's commands
@@ -270,6 +279,10 @@ repo_id() {
 
 if [[ "$cmd" == init ]]; then
   mkdir -p "$store/bin" && echo '*' > "$store/.gitignore"   # the folder ignores itself
+  case "${1:-}" in
+    --no-text) touch "$store/no-text" || warn "couldn't turn the conversation text off" ;;
+    --text) rm -f "$store/no-text" ;;
+  esac
   [[ -f "$store/export.json" ]] ||
     export_settings $((20000 + RANDOM % 12000)) > "$store/export.json"
   if [[ -z "$(repo_id)" ]]; then
@@ -322,9 +335,16 @@ collector. Stop that one, or start with: $own"; return
 case "$cmd" in
   init) touch "$store"/{events,metrics,context,tests,evals}.jsonl ;;
   hook)
-    jq -c --arg ts "$ts" --arg branch "$branch" --arg commit "$commit" \
+    text=true; [[ ! -e "$store/no-text" ]] || text=false
+    jq -c --arg ts "$ts" --arg branch "$branch" --arg commit "$commit" --argjson text $text \
       '{v: 1, ts: $ts, session_id, prompt_id, event: .hook_event_name,
-        branch: $branch, commit: $commit, prompt}' <<<"$input" >> "$store/context.jsonl" ||
+        branch: $branch, commit: $commit}
+       + if $text then {prompt, reply: .last_assistant_message,
+           answers: (if .tool_name == "AskUserQuestion" then
+             ((.tool_response.answers? // .tool_input.answers) as $a | .tool_input.questions
+              | map({question, options: [.options[]?.label], answer: $a[.question]}))
+             else null end)}
+         else {} end' <<<"$input" >> "$store/context.jsonl" ||
       notify "couldn't write a record"
     if [[ "$(jq -r '.hook_event_name' <<<"$input")" == SessionStart ]]; then
       cp "$CLAUDE_PLUGIN_ROOT"/{scripts/dev-telemetry,config/views.sql} "$store/bin/"
@@ -353,6 +373,13 @@ exit 0
   so the project's doesn't need to change.
 - **It runs after each Bash command,** successful or not, because that is when the branch or
   commit can change. It records only the branch and commit, never the command.
+- **It runs when a turn ends,** to record Claude's final message. Claude Code doesn't call the
+  `Stop` hook when the user interrupts a turn, or when an API error ends it.
+- **It runs after `AskUserQuestion`,** because an answer picked in a dialog goes back to Claude as
+  a tool result, not as a prompt. It records the question, the option labels, and the answer.
+- **`.telemetry/no-text` turns the conversation text off.** `init --no-text` creates it, and
+  `init --text` removes it. The hooks check for it each time, so a change applies at once. The
+  rest of the record is still written. Text that was already recorded stays.
 
 ---
 
@@ -363,9 +390,13 @@ Everything is stored as JSON lines in `.telemetry/`:
 | File | Written by | Fields |
 |---|---|---|
 | `events.jsonl`, `metrics.jsonl` | The collector | Claude Code's export, in OpenTelemetry's format |
-| `context.jsonl` | The hooks | `v`, `ts`, `session_id`, `prompt_id`, `event`, `branch`, `commit`, `prompt` |
+| `context.jsonl` | The hooks | `v`, `ts`, `session_id`, `prompt_id`, `event`, `branch`, `commit`, and, unless turned off, `prompt`, `reply`, `answers` |
 | `tests.jsonl` | The project's test command | `v`, `ts`, `commit`, `branch`, `dirty`, plus `passed`, `failed`, `skipped`, `ms` |
 | `evals.jsonl` | The project's eval command, if it builds agents | The same first five, plus `agent`, `agent_version`, `model`, `cases`, `agreed`, `input`, `output`, `cache_read`, `cache_write` |
+
+In `context.jsonl`, only one of the three text fields has a value on any line: `prompt` for
+`UserPromptSubmit`, `reply` for `Stop`, and `answers` for `PostToolUse` after a dialog. `answers`
+is a list, with a `question`, `options`, and `answer` for each question.
 
 `v` is the format version. Raise it when a field changes meaning, and keep the views able to read
 older versions.
@@ -405,7 +436,8 @@ CREATE OR REPLACE MACRO otlp_attrs(a) AS map_from_entries(list_transform(
 CREATE OR REPLACE VIEW dev_context AS
 SELECT * FROM read_json('context.jsonl', format = 'newline_delimited', columns = {
   v: 'INT', ts: 'TIMESTAMPTZ', session_id: 'VARCHAR', prompt_id: 'VARCHAR',
-  event: 'VARCHAR', branch: 'VARCHAR', commit: 'VARCHAR', prompt: 'VARCHAR'});
+  event: 'VARCHAR', branch: 'VARCHAR', commit: 'VARCHAR', prompt: 'VARCHAR',
+  reply: 'VARCHAR', answers: 'JSON'});
 
 CREATE OR REPLACE VIEW dev_events AS
 WITH r AS (SELECT unnest(resourceLogs) AS r FROM read_json('events.jsonl',
@@ -481,8 +513,8 @@ this machine, and write one line per request and tool call to `.telemetry/import
 - **Prefer the export.** The transcript format is internal to Claude Code and can change. It also
   has no cost estimate, so a work item's cost covers only the exported sessions.
 - **Import only sessions that ran in this repo** or its worktrees.
-- **Copy user prompts only for sessions from before the setup.** The hooks already have
-  the rest. Leave out all other text.
+- **Copy the conversation text only for sessions from before the setup.** The hooks already have
+  the rest. Copy only what the hooks would have recorded, and none if `.telemetry/no-text` exists.
 - **Take the work item from `context.jsonl`,** or from git's reflog if the hooks weren't running.
 - **Never count a session twice.** Importing one again replaces its lines, and a session that the
   collector recorded is skipped.
@@ -495,7 +527,10 @@ How the build meets `SPEC.md` section 4:
 
 - **Opt-in:** nothing is stored in a clone without `.telemetry/`.
 - **Account details:** the collector's `drop-identity` steps remove them.
-- **Content:** only the hooks write prompts. All `OTEL_LOG_*` switches are off.
+- **Content:** only the hooks write conversation text, and `.telemetry/no-text` stops them. All
+  `OTEL_LOG_*` switches are off.
+- **Secrets and backups:** the text isn't redacted, and the records aren't excluded from backups.
+  The setup skill says so when it asks whether to record the text.
 - **Other projects:** the collector drops any record without this repo's ID.
 - **Local only:** the collector listens on `127.0.0.1` and writes only to files.
 - **File access:** the script and collector create files that only the user can read.
@@ -521,6 +556,10 @@ folder. Still to check:
   work there?
 - **Prompts sent in the middle of a turn:** does the hook run for them, and with which
   `prompt_id`?
+- **Claude's final messages and dialog answers:** these were added after the prototype. The script
+  handled made-up hook input for them, but they haven't been tried in a real session, and the
+  changed `dev_context` view hasn't been run. Does `PostToolUse` receive the answers in
+  `tool_response`, as the script expects?
 - **Sandboxed commands:** can a test command that Claude runs in the sandbox write to
   `.telemetry/`, especially from a worktree?
 - **The rest of the plugin:** the skills, the marketplace install, updates, and Linux.

@@ -20,11 +20,24 @@ was missed.
 
    `local` turns it on for you in this repo only. Use `project` to offer it to every contributor
    through the repo's committed settings.
-2. Run `/dev-telemetry:setup`. It checks for the programs the plugin needs, creates `.telemetry/`,
-   and adds an ID for the repo to `.claude/settings.local.json`. There is nothing to commit.
+2. Run `/dev-telemetry:setup`. It checks for the programs the plugin needs, asks whether to record
+   the conversation text, creates `.telemetry/`, and adds an ID for the repo to
+   `.claude/settings.local.json`. There is nothing to commit.
 3. **Turn on the export, once per person (recommended).** The setup shows a block of settings to
    add to `env` in `~/.claude/settings.json`. After that, plain `claude` is enough in every repo.
 4. **Start a new session,** and check that it shows up before going on.
+
+**What the conversation text is:** your prompts, Claude's final message in each turn, and your
+answers to its questions, all in full. It can include secrets, and code that Claude quotes. It
+isn't redacted, it is kept until you delete it, and your backups will include it. **For client or
+other sensitive work, turn it off** at setup, or at any time with:
+
+```bash
+.telemetry/bin/dev-telemetry init --no-text
+```
+
+Everything else is still recorded. Text that was already recorded stays until you delete it. To
+turn it back on, use `init --text`.
 
 **What the personal settings turn on:** Claude Code then exports from every project, to a port on
 this machine. Where nothing is listening, the data is lost. If another repo's collector is
@@ -48,8 +61,8 @@ also deletes the records. **`git clean -x` deletes them too,** because it remove
 
 **Start Claude Code as usual.** The plugin starts this repo's collector if it isn't running.
 
-- **If the export isn't on,** prompts, branches, and commits are still recorded, but tokens, tool
-  calls, and active time aren't. The plugin warns you when the session starts.
+- **If the export isn't on,** conversation text, branches, and commits are still recorded, but
+  tokens, tool calls, and active time aren't. The plugin warns you when the session starts.
 - **Use one branch per feature or fix.** The branch name is the work item. You can switch branches
   during a session, and later work is counted under the new one.
 
@@ -93,7 +106,8 @@ runner. For anyone without the plugin, including CI, it does nothing.
 
 Ask `/dev-telemetry:report` for a summary, or open the records in DuckDB with
 `.telemetry/bin/dev-telemetry sql`. The views are in `ARCHITECTURE.md` section 6. For example, the
-cost of each work item, its active time, how tools behave, and which prompt led to each commit:
+cost of each work item, its active time, how tools behave, which prompt led to each commit, and
+the conversation in order:
 
 ```sql
 SELECT work_item, count(DISTINCT session_id) AS sessions,
@@ -111,6 +125,10 @@ FROM dev_tools GROUP BY ALL ORDER BY calls DESC;
 
 SELECT h.work_item, h.commit, p.prompt
 FROM dev_head_moves h LEFT JOIN dev_prompts p USING (session_id, prompt_id);
+
+SELECT session_id, ts, event, coalesce(prompt, reply, answers::VARCHAR) AS said
+FROM dev_context WHERE coalesce(prompt, reply, answers::VARCHAR) IS NOT NULL
+ORDER BY session_id, ts;
 ```
 
 - **Take tokens and cost from events only.** The metrics report the same usage, so adding both

@@ -5,8 +5,9 @@ prompts, commits, tests, and evals. It helps answer what each feature or fix cos
 to its result. Any project can adopt it, and all records stay on your machine.
 
 **Status: planning.** The plugin can't be installed yet. Its main script, hooks, and queries were
-tested as a prototype on macOS, and their code is in [ARCHITECTURE.md](ARCHITECTURE.md). The setup
-and report skills aren't written.
+tested as a prototype on macOS, and their code is in [ARCHITECTURE.md](ARCHITECTURE.md), with some
+later additions that haven't been tried in a real session. The setup and report skills aren't
+written.
 
 ---
 
@@ -20,8 +21,10 @@ and report skills aren't written.
   to other tools.
 - **Stays out of the way.** If something can't be recorded, it warns you and the work carries on.
 
-**It records every prompt in full,** including any secrets or personal details you type or paste.
-It doesn't record Claude's replies, tool input or output, or file contents. See
+**It records the conversation text in full:** your prompts, Claude's final message in each turn,
+and your answers to its questions. That includes any secrets or personal details you type or
+paste, and any code or file contents that Claude quotes. You can turn this off for a repo. It
+doesn't record Claude's other output, tool input or output, or whole files. See
 [SPEC.md](SPEC.md) section 4 before using it on sensitive work.
 
 ---
