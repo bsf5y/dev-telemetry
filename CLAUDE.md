@@ -2,9 +2,10 @@
 
 This file provides guidance to Claude Code when working in this repository.
 
-Dev Telemetry is a Claude Code plugin that measures the work of building software. Any project can
-adopt it, and it works on one repo at a time. This repo holds only planning documents so far.
-There is no code yet, and no build, lint, or test tooling.
+Dev Telemetry is a Claude Code plugin that records the work of building software. It only logs:
+viewing, analysis, and reporting belong in other tools. Any project can adopt it, and it works on
+one repo at a time. This repo holds only planning documents so far. There is no code yet, and no
+build, lint, or test tooling.
 
 ## Stay inside this repo
 
@@ -19,16 +20,38 @@ Treat this repo as the whole project until the user says otherwise.
 ## Files
 
 - `README.md`: A short introduction for people new to the project: what it is, its status, and
-  where to read more. Update it when the status or the basic steps change.
-- `BACKGROUND.md`: A survey of existing tools and the gaps they leave. It is written as if it came
-  before `SPEC.md`, so don't add references to the spec.
+  where to read more.
+- `docs/telemetry-background.md`: A survey of existing tools and the gaps they leave. It is
+  written as if it came before `SPEC.md`, so don't add references to the spec.
 - `SPEC.md`: What Dev Telemetry must do: principles, what to record, and privacy.
-- `DESIGN.md`: How it is used: setting it up, recording work, and reading and comparing results.
-- `ARCHITECTURE.md`: How it is built: the plugin's layout, settings, hooks, collector, records,
-  and queries. If it disagrees with `SPEC.md`, the spec wins.
+- `DESIGN.md`: How it is used: setting it up and recording work.
+- `ARCHITECTURE.md`: How it is built: the plugin's layout, settings, hooks, collector, and
+  records. If it disagrees with `SPEC.md`, the spec wins.
 
 Keep each concern in its own file, and point to the others instead of repeating them. `SPEC.md`
 and `ARCHITECTURE.md` each end with their own open questions.
+
+## Keeping the documents current
+
+A change isn't complete until the documents match it. Update them in the same commit as the code
+or decision that affects them.
+
+| When this changes | Update |
+|---|---|
+| What is recorded, privacy, principles, or the rollout | `SPEC.md` |
+| Setup, commands, warnings, or anything else a user does or sees | `DESIGN.md` |
+| Layout, settings, hooks, scripts, or record formats | `ARCHITECTURE.md` |
+| Status, requirements, basic steps, or the summary of what is recorded | `README.md` |
+| The files, tooling, or status described here | `CLAUDE.md` |
+
+- **Check all of them:** one change often affects several. Search for the old names, behavior, and
+  section numbers, and fix every mention.
+- **The spec leads:** if the work needs something `SPEC.md` doesn't allow, ask the user before
+  changing the spec. Don't rewrite it to match the code.
+- **Close open items:** when something is built, tested, or decided, remove it from the open
+  questions and record the result where it belongs. Only call something tested if it was.
+- **One copy of the code:** once a code block in `ARCHITECTURE.md` is saved as a file, replace the
+  block with a pointer to the file.
 
 ## Document formatting
 
@@ -54,6 +77,24 @@ These also apply to every document except `README.md` and this file:
 - **Sources:** end a researched document with an unnumbered `## Sources` section: a bullet list of
   links, each with what it was used for. Join closely related links with ` | `.
 
-## Commits
+## Git
 
-Keep the subject line to 80 characters, and wrap the body at 98.
+- **Branches:** don't commit directly to `main` or `dev`. Start a short-lived branch from `dev`,
+  named for the change in lowercase words joined by hyphens, such as `refine-project-docs`.
+- **When to act:** during long-running development, commit to the working branch without asking
+  whenever a piece of work is complete. Otherwise, commit only when the user asks. Always wait to
+  be asked before pushing or merging.
+- **Before committing:** check `git status` and the diff. Stage files by name rather than with
+  `git add -A`, and leave out changes that aren't part of the work.
+- **One change per commit:** keep unrelated edits in separate commits. When a change affects more
+  than one document, commit them together so they never disagree.
+- **Messages:** use [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/):
+  `type(scope): description`, such as `docs(spec): clarify the privacy rules`. The scope is
+  optional. Use `feat`, `fix`, `docs`, `refactor`, `test`, `build`, `ci`, or `chore`, and mark a
+  breaking change with `!` before the colon. Start the description with a lowercase imperative
+  verb.
+- **Message length:** keep the whole subject line to 80 characters, and wrap the body at 98. Use
+  the body to say why when the subject doesn't make that clear.
+- **History:** don't amend or rebase pushed commits, force-push, or discard uncommitted work
+  unless the user asks.
+- **Never commit** secrets, machine-specific settings, or recorded telemetry data.
