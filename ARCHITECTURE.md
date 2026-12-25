@@ -523,11 +523,20 @@ this machine, and write one line per request and tool call to `.telemetry/import
 - **Prefer the export.** The transcript format is internal to Claude Code and can change. It also
   has no cost estimate, so a work item's cost covers only the exported sessions.
 - **Import only sessions that ran in this repo** or its worktrees.
-- **Copy the conversation text only for sessions from before the setup.** The hooks already have
-  the rest. Copy only what the hooks would have recorded, and none if `.telemetry/no-text` exists.
+- **Copy only the conversation text from before the session's first line in `context.jsonl`,** or
+  all of it if the session has no lines there. This recovers the start of the session that ran the
+  setup, and never brings back text from a time when recording was turned off. Copy only what the
+  hooks would have recorded, and none if `.telemetry/no-text` exists.
 - **Take the work item from `context.jsonl`,** or from git's reflog if the hooks weren't running.
-- **Never count a session twice.** Importing one again replaces its lines, and a session that the
-  collector recorded is skipped.
+- **Check for duplicates by record, not by session,** so that a partly recorded session gets only
+  what it is missing. Import a request or tool call only if its ID isn't already in
+  `events.jsonl`. The export's `request_id` is `requestId` in the transcript, and its
+  `tool_use_id` is the ID of the tool call.
+- **If a record has no ID,** import it only if the collector recorded nothing from that session. A
+  small gap is better than counting something twice.
+- **If a transcript has no IDs at all,** warn and import nothing from it, because its format has
+  probably changed.
+- **Importing a session again** replaces the lines imported for it before.
 
 ---
 
