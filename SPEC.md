@@ -101,8 +101,8 @@ evidence that a downstream tool would need:
 **What Claude Code provides:** a plugin's hooks receive each prompt in full, with a `prompt_id`.
 The telemetry export puts the same ID on the requests and tool calls that the prompt set off, and
 its `tool_decision` events show whether a tool call was accepted or rejected. The hooks can also
-note the branch and commit after each command, which ties a commit to its prompt. They also
-receive the final message of each turn, and the questions and answers from a dialog.
+note the branch and commit after each command, which usually ties a commit to its prompt. They
+also receive the final message of each turn, and the questions and answers from a dialog.
 
 **What is left out:** anything Claude writes before the final message of a turn, and the last
 message of a turn that the user interrupts. Claude Code's own transcript has these until it is
@@ -120,9 +120,13 @@ deleted.
 | Answers to Claude's questions | The question, its options, the user's answer, time, session, and prompt |
 | Model requests | Model, tokens (input, output, cache read, and cache write), estimated cost, and duration |
 | Tool calls | Tool name, whether it succeeded, duration, and whether it was accepted or rejected |
-| Commits | Hash, time, session, branch, and the prompt that led to it |
+| Commits | Hash, time, session, branch, and the prompt it was recorded under [1] |
 | Test runs | Time, commit, branch, passed, failed, and skipped counts, and duration |
 | Eval runs | Time, commit, agent and its version, model, cases, how many agreed, and tokens |
+
+[1] Usually the prompt that led to it. A commit made outside Claude Code is recorded under the
+next prompt. A pull, reset, or branch switch is also recorded as a change of commit, so a
+downstream tool has to check it against git's history.
 
 - **Every record can be tied to a work item.** A work item is one feature or fix, on its own git
   branch. This still works when the branch changes during a session.
