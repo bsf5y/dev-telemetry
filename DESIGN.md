@@ -22,7 +22,8 @@ was missed.
    through the repo's committed settings.
 2. Run `/dev-telemetry:setup`. It checks for the programs the plugin needs, asks whether to record
    the conversation text, creates `.telemetry/`, and adds an ID for the repo to
-   `.claude/settings.local.json`. There is nothing to commit.
+   `.claude/settings.local.json`. If git doesn't already ignore that file, the setup asks you to
+   add it to `.gitignore`. That is the only change you might need to commit.
 3. **Turn on the export, once per person (recommended).** The setup shows a block of settings to
    add to `env` in `~/.claude/settings.json`. After that, plain `claude` is enough in every repo.
 4. **Start a new session,** and check that it shows up before going on.
