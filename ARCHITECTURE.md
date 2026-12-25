@@ -20,7 +20,7 @@ Records come from three sources:
 
 - **Claude Code's telemetry export** supplies tokens, tool calls, and active time. It goes to a
   collector that belongs to this repo, which removes account details and writes files.
-- **The plugin's hooks** supply the conversation text (prompts, Claude's final messages, its
+- **The plugin's hooks** supply the conversation text (prompts, Claude's messages, its
   questions and plans, and the user's responses), the branch, and the commit. A hook also starts
   the collector.
 - **The project's own commands** supply test and eval results, by calling the plugin's script.
@@ -204,7 +204,7 @@ It runs from `.telemetry/`, because its output paths are relative.
 
 ## 4. Hooks and script
 
-One script does everything. The hooks call it on eight events. `hooks/hooks.json`:
+One script does everything. The hooks call it on nine events. `hooks/hooks.json`:
 
 ```json
 {
@@ -232,6 +232,11 @@ One script does everything. The hooks call it on eight events. `hooks/hooks.json
     "PostToolBatch": [
       { "hooks": [{ "type": "command", "command": "bash",
         "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/dev-telemetry", "hook"], "timeout": 5 }] }
+    ],
+    "MessageDisplay": [
+      { "hooks": [{ "type": "command", "command": "bash",
+        "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/dev-telemetry", "hook"], "async": true,
+        "timeout": 5 }] }
     ],
     "Interrupt": [
       { "hooks": [{ "type": "command", "command": "bash",
@@ -375,6 +380,8 @@ case "$cmd" in
              ((.tool_response.answers? // .tool_input.answers) as $a | .tool_input.questions
               | map({question, options: [.options[]?.label], answer: $a[.question]}))
              else null end),
+           message: (if .hook_event_name == "MessageDisplay"
+             then {id: .message_id, index, final, text: .delta} else null end),
            plan: (if .hook_event_name == "PermissionRequest" and .tool_name == "ExitPlanMode"
              then .tool_input.plan else null end),
            feedback: (if .hook_event_name == "PostToolBatch" then
@@ -383,11 +390,14 @@ case "$cmd" in
              | if . == [] then null else . end
              else null end)}
          else {} end
-       # These two events run often, so keep them only when they add text.
-       | select((.event | IN("PermissionRequest", "PostToolBatch") | not)
-                or .plan != null or .feedback != null)' <<<"$input" >> "$store/context.jsonl" ||
-      notify "couldn't write a record"
-    if [[ "$(jq -r '.hook_event_name' <<<"$input")" == SessionStart ]]; then
+       # These events run often, so keep them only when they add text.
+       | select((.event | IN("PermissionRequest", "PostToolBatch", "MessageDisplay") | not)
+                or .plan != null or .feedback != null or .message != null)' \
+      <<<"$input" >> "$store/context.jsonl" || failed=1
+    event=$(jq -r '.hook_event_name' <<<"$input")
+    # A background hook's warning would go to Claude instead of the user, so it prints nothing.
+    [[ -z "${failed:-}" || "$event" == MessageDisplay ]] || notify "couldn't write a record"
+    if [[ "$event" == SessionStart ]]; then
       cp "$CLAUDE_PLUGIN_ROOT/scripts/dev-telemetry" "$store/bin/"
       chmod u+x "$store/bin/dev-telemetry"
       start_collector
@@ -415,6 +425,9 @@ exit 0
   commit can change. It records only the branch and commit, never the command.
 - **It runs when a turn ends,** to record Claude's final message. Claude Code doesn't call the
   `Stop` hook when the user interrupts a turn, or when an API error ends it.
+- **It runs as Claude's messages are displayed,** to record what Claude writes during a turn. A
+  long message arrives in pieces, and each piece is its own line. This hook runs in the background
+  (`async`), because Claude Code would otherwise wait for it before showing each piece.
 - **It runs when a turn is interrupted,** to record who or what stopped it and why. This isn't
   conversation text, so it is recorded even when the text is turned off. It needs Claude Code
   2.1.335 or later, so `plugin.json` must require at least that version.
@@ -440,7 +453,7 @@ Everything is stored as JSON lines in `.telemetry/`:
 | File | Written by | Fields |
 |---|---|---|
 | `events.jsonl`, `metrics.jsonl` | The collector | Claude Code's export, in OpenTelemetry's format |
-| `context.jsonl` | The hooks | `v`, `ts`, `session_id`, `prompt_id`, `event`, `branch`, `commit`, `interrupt`, and, unless turned off, `prompt`, `reply`, `answers`, `plan`, `feedback` |
+| `context.jsonl` | The hooks | `v`, `ts`, `session_id`, `prompt_id`, `event`, `branch`, `commit`, `interrupt`, and, unless turned off, `prompt`, `reply`, `message`, `answers`, `plan`, `feedback` |
 | `imported.jsonl` | The import script (section 7), not written yet | One line per request and tool call, in a format still to be decided |
 | `tests.jsonl` | The project's test command | `v`, `ts`, `commit`, `branch`, `dirty`, plus `passed`, `failed`, `skipped`, `ms` |
 | `evals.jsonl` | The project's eval command, if it builds agents | The same first five, plus `agent`, `agent_version`, `model`, `cases`, `agreed`, `input`, `output`, `cache_read`, `cache_write` |
@@ -451,6 +464,7 @@ In `context.jsonl`, only one of the text fields has a value on any line:
 |---|---|---|
 | `prompt` | `UserPromptSubmit` | The prompt |
 | `reply` | `Stop` | Claude's final message |
+| `message` | `MessageDisplay` | One piece of a message: the message's `id`, the piece's `index`, whether it is the `final` piece, and its `text` |
 | `answers` | `PostToolUse`, after a dialog | A list, with a `question`, `options`, and `answer` for each question |
 | `plan` | `PermissionRequest`, for a plan | The plan, as it was presented |
 | `feedback` | `PostToolBatch`, for a plan or a rejected call | A list, with the `tool`, `tool_use_id`, and `text` that Claude received for each call |
@@ -520,6 +534,11 @@ The plugin doesn't read the records. Tools that do need to know the following.
 - **A commit made outside Claude Code** shows up at the next prompt, linked to that prompt, even
   though the prompt didn't cause it.
 
+- **To rebuild a message,** group the `message` lines by `id` and join their `text` in order of
+  `index`. Don't rely on the order of the lines or their times, because the hook runs in the
+  background.
+- **Claude's final message is recorded twice:** in pieces as `message`, and whole as `reply`. Use
+  `reply` for the final message, and `message` for the rest.
 - **An interrupted turn has an `Interrupt` line and no `Stop` line.** A turn with neither may have
   ended with an API error, an exit, or `Ctrl+Enter`, which Claude Code doesn't report as an
   interrupt.
@@ -597,7 +616,10 @@ folder. Still to check:
   made-up hook input. Does `PermissionRequest` run for a plan? Does `PostToolBatch` include
   rejected calls, with what the user typed? The script finds them by the wording of the result,
   which isn't documented and could change. Is anything typed when approving a call included?
-- **Interrupts:** also added after the prototype, and only run on made-up hook input.
+- **Messages during a turn, and interrupts:** also added after the prototype, and only run on
+  made-up hook input. Do long messages stay smooth on screen, and are any pieces lost when a
+  session ends? Can two hooks writing at once mix up their lines? Does `MessageDisplay` also run
+  for subagents?
 - **Plans in the `/plan` sidebar:** Claude Code carries these out without calling `ExitPlanMode`,
   so they aren't recorded. Is there another way to get them?
 - **Naming the repo that holds the port:** the script uses `lsof` for this. Where `lsof` isn't
@@ -611,9 +633,6 @@ folder. Still to check:
 
 ### To decide
 
-- **More of the conversation:** should the hooks also record what Claude writes before the final
-  message of a turn (`MessageDisplay`)? It runs while text is streaming, so it could slow the
-  display.
 - **Collector lifetime:** should it stop by itself when no session in the repo is using it? For
   now it keeps running, and the warning in a second repo names the repo to stop it in. A
   `SessionEnd` hook isn't enough alone, because a crash can skip it and other sessions may still

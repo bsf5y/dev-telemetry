@@ -28,11 +28,11 @@ was missed.
    add to `env` in `~/.claude/settings.json`. After that, plain `claude` is enough in every repo.
 4. **Start a new session,** and check that it shows up before going on.
 
-**What the conversation text is:** your prompts, Claude's final message in each turn, its
-questions and plans, and your responses to them, all in full. It also includes what you type when
-you reject a tool call. It can include secrets, and code that Claude quotes. It isn't redacted, it
-is kept until you delete it, and your backups will include it. **For client or other sensitive
-work, turn it off** at setup, or at any time with:
+**What the conversation text is:** your prompts, Claude's messages, its questions and plans, and
+your responses to them, all in full. It also includes what you type when you reject a tool call.
+It can include secrets, and code that Claude quotes. It isn't redacted, it is kept until you
+delete it, and your backups will include it. **For client or other sensitive work, turn it off**
+at setup, or at any time with:
 
 ```bash
 .telemetry/bin/dev-telemetry init --no-text
