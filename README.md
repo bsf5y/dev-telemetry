@@ -22,9 +22,10 @@ additions that haven't been tried in a real session. The setup skill isn't writt
 - **Stays out of the way.** If something can't be recorded, it warns you and the work carries on.
 
 **It records the conversation text in full:** your prompts, Claude's final message in each turn,
-and your answers to its questions. That includes any secrets or personal details you type or
-paste, and any code or file contents that Claude quotes. You can turn this off for a repo. It
-doesn't record Claude's other output, tool input or output, or whole files. See
+its questions and plans, and your responses to them, including what you type when you reject a
+tool call. That includes any secrets or personal details you type or paste, and any code or file
+contents that Claude quotes. You can turn this off for a repo. It doesn't record Claude's other
+output, other tool input or output, or whole files. See
 [SPEC.md](SPEC.md) section 4 before using it on sensitive work.
 
 ---

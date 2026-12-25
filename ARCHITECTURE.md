@@ -20,8 +20,9 @@ Records come from three sources:
 
 - **Claude Code's telemetry export** supplies tokens, tool calls, and active time. It goes to a
   collector that belongs to this repo, which removes account details and writes files.
-- **The plugin's hooks** supply the conversation text (prompts, Claude's final messages, and
-  answers to its questions), the branch, and the commit. A hook also starts the collector.
+- **The plugin's hooks** supply the conversation text (prompts, Claude's final messages, its
+  questions and plans, and the user's responses), the branch, and the commit. A hook also starts
+  the collector.
 - **The project's own commands** supply test and eval results, by calling the plugin's script.
 
 | Part | Where it lives |
@@ -203,7 +204,7 @@ It runs from `.telemetry/`, because its output paths are relative.
 
 ## 4. Hooks and script
 
-One script does everything. The hooks call it on five events. `hooks/hooks.json`:
+One script does everything. The hooks call it on seven events. `hooks/hooks.json`:
 
 ```json
 {
@@ -222,6 +223,14 @@ One script does everything. The hooks call it on five events. `hooks/hooks.json`
     ],
     "PostToolUseFailure": [
       { "matcher": "Bash", "hooks": [{ "type": "command", "command": "bash",
+        "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/dev-telemetry", "hook"], "timeout": 5 }] }
+    ],
+    "PermissionRequest": [
+      { "hooks": [{ "type": "command", "command": "bash",
+        "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/dev-telemetry", "hook"], "timeout": 5 }] }
+    ],
+    "PostToolBatch": [
+      { "hooks": [{ "type": "command", "command": "bash",
         "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/dev-telemetry", "hook"], "timeout": 5 }] }
     ],
     "Stop": [
@@ -348,15 +357,30 @@ case "$cmd" in
   init) touch "$store"/{events,metrics,context,tests,evals}.jsonl ;;
   hook)
     text=true; [[ ! -e "$store/no-text" ]] || text=false
+    # How Claude Code starts the result of a call that the user rejected.
+    rejected="The user doesn't want to proceed with this tool use"
     jq -c --arg ts "$ts" --arg branch "$branch" --arg commit "$commit" --argjson text $text \
-      '{v: 1, ts: $ts, session_id, prompt_id, event: .hook_event_name,
+      --arg rejected "$rejected" \
+      'def result: if type == "array" then map(.text? // empty) | join("\n")
+         else tostring end;
+       {v: 1, ts: $ts, session_id, prompt_id, event: .hook_event_name,
         branch: $branch, commit: $commit}
        + if $text then {prompt, reply: .last_assistant_message,
            answers: (if .tool_name == "AskUserQuestion" then
              ((.tool_response.answers? // .tool_input.answers) as $a | .tool_input.questions
               | map({question, options: [.options[]?.label], answer: $a[.question]}))
+             else null end),
+           plan: (if .hook_event_name == "PermissionRequest" and .tool_name == "ExitPlanMode"
+             then .tool_input.plan else null end),
+           feedback: (if .hook_event_name == "PostToolBatch" then
+             [.tool_calls[]? | {tool: .tool_name, tool_use_id, text: (.tool_response | result)}
+              | select(.tool == "ExitPlanMode" or (.text | startswith($rejected)))]
+             | if . == [] then null else . end
              else null end)}
-         else {} end' <<<"$input" >> "$store/context.jsonl" ||
+         else {} end
+       # These two events run often, so keep them only when they add text.
+       | select((.event | IN("PermissionRequest", "PostToolBatch") | not)
+                or .plan != null or .feedback != null)' <<<"$input" >> "$store/context.jsonl" ||
       notify "couldn't write a record"
     if [[ "$(jq -r '.hook_event_name' <<<"$input")" == SessionStart ]]; then
       cp "$CLAUDE_PLUGIN_ROOT/scripts/dev-telemetry" "$store/bin/"
@@ -388,6 +412,13 @@ exit 0
   `Stop` hook when the user interrupts a turn, or when an API error ends it.
 - **It runs after `AskUserQuestion`,** because an answer picked in a dialog goes back to Claude as
   a tool result, not as a prompt. It records the question, the option labels, and the answer.
+- **It runs when Claude asks for permission,** to record a plan as it is presented, even if the
+  user then rejects it. For other tools it writes nothing.
+- **It runs after each batch of tool calls,** because feedback on a plan or a rejected call goes
+  back to Claude as a tool result, not as a prompt. It records the result only for plans and
+  rejected calls. No other tool output is kept.
+- **Don't add a matcher that names `ExitPlanMode`.** Claude Code would then stop opening `/plan`
+  in its sidebar. These two hooks have no matcher for that reason.
 - **`.telemetry/no-text` turns the conversation text off.** `init --no-text` creates it, and
   `init --text` removes it. The hooks check for it each time, so a change applies at once. The
   rest of the record is still written. Text that was already recorded stays.
@@ -401,14 +432,23 @@ Everything is stored as JSON lines in `.telemetry/`:
 | File | Written by | Fields |
 |---|---|---|
 | `events.jsonl`, `metrics.jsonl` | The collector | Claude Code's export, in OpenTelemetry's format |
-| `context.jsonl` | The hooks | `v`, `ts`, `session_id`, `prompt_id`, `event`, `branch`, `commit`, and, unless turned off, `prompt`, `reply`, `answers` |
+| `context.jsonl` | The hooks | `v`, `ts`, `session_id`, `prompt_id`, `event`, `branch`, `commit`, and, unless turned off, `prompt`, `reply`, `answers`, `plan`, `feedback` |
 | `imported.jsonl` | The import script (section 7), not written yet | One line per request and tool call, in a format still to be decided |
 | `tests.jsonl` | The project's test command | `v`, `ts`, `commit`, `branch`, `dirty`, plus `passed`, `failed`, `skipped`, `ms` |
 | `evals.jsonl` | The project's eval command, if it builds agents | The same first five, plus `agent`, `agent_version`, `model`, `cases`, `agreed`, `input`, `output`, `cache_read`, `cache_write` |
 
-In `context.jsonl`, only one of the three text fields has a value on any line: `prompt` for
-`UserPromptSubmit`, `reply` for `Stop`, and `answers` for `PostToolUse` after a dialog. `answers`
-is a list, with a `question`, `options`, and `answer` for each question.
+In `context.jsonl`, only one of the text fields has a value on any line:
+
+| Field | Event | Value |
+|---|---|---|
+| `prompt` | `UserPromptSubmit` | The prompt |
+| `reply` | `Stop` | Claude's final message |
+| `answers` | `PostToolUse`, after a dialog | A list, with a `question`, `options`, and `answer` for each question |
+| `plan` | `PermissionRequest`, for a plan | The plan, as it was presented |
+| `feedback` | `PostToolBatch`, for a plan or a rejected call | A list, with the `tool`, `tool_use_id`, and `text` that Claude received for each call |
+
+`feedback` is the whole result, so it includes Claude Code's own wording as well as the user's.
+For an approved plan, it may repeat the plan.
 
 `v` is the format version. Raise it when a field changes meaning, so that tools can tell old
 records from new ones.
@@ -529,6 +569,12 @@ folder. Still to check:
 - **Claude's final messages and dialog answers:** these were added after the prototype. The script
   handled made-up hook input for them, but they haven't been tried in a real session. Does
   `PostToolUse` receive the answers in `tool_response`, as the script expects?
+- **Plans and feedback:** these were also added after the prototype, and have only been run on
+  made-up hook input. Does `PermissionRequest` run for a plan? Does `PostToolBatch` include
+  rejected calls, with what the user typed? The script finds them by the wording of the result,
+  which isn't documented and could change. Is anything typed when approving a call included?
+- **Plans in the `/plan` sidebar:** Claude Code carries these out without calling `ExitPlanMode`,
+  so they aren't recorded. Is there another way to get them?
 - **Naming the repo that holds the port:** the script uses `lsof` for this. Where `lsof` isn't
   installed, as on some Linux systems, the warning doesn't name the repo.
 - **Sandboxed commands:** can a test command that Claude runs in the sandbox write to
@@ -540,6 +586,9 @@ folder. Still to check:
 
 ### To decide
 
+- **More of the conversation:** should the hooks also record what Claude writes before the final
+  message of a turn (`MessageDisplay`), and when the user interrupts (`Interrupt`)? The first runs
+  while text is streaming, so it could slow the display.
 - **Collector lifetime:** should it stop by itself when no session in the repo is using it? For
   now it keeps running, and the warning in a second repo names the repo to stop it in. A
   `SessionEnd` hook isn't enough alone, because a crash can skip it and other sessions may still

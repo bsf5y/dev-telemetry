@@ -30,8 +30,11 @@ Principles:
   happened. Claude Code already keeps them in its own history, so this adds a copy, not a new kind
   of data. Section 4 covers the security concerns.
 - **Record what each prompt was answering.** That means the final message of each of Claude's
-  turns, and the questions it asks in a dialog with the user's answers. Without them, a prompt
-  such as "yes, do that" can't be understood later.
+  turns, the questions it asks in a dialog, and the plans it asks the user to approve. Without
+  them, a prompt such as "yes, do that" can't be understood later.
+- **Record every response the user gives,** not only prompts. That includes answers to questions,
+  responses to plans, and what the user types when rejecting a tool call. **When in doubt, record
+  more:** a downstream tool can ignore a record, but can't recover one that was never made.
 - **Leave out other content.** No other model output, tool input or output, or file contents.
   Other records hold IDs, counts, times, versions, and error types.
 - **Telemetry never blocks the work.** If a record can't be written, warn once and carry on.
@@ -93,16 +96,18 @@ evidence that a downstream tool would need:
 | A downstream tool may ask | What to record |
 |---|---|
 | What was the user trying to achieve, and did that change? | Every user prompt, in full and in order |
-| What was the user replying to? | The final message of each turn, and each question asked in a dialog with its answer |
+| What was the user replying to? | The final message of each turn, each question asked in a dialog with its answer, and each plan |
 | Why did the user ask for each step or change of direction? | The same prompts, with their times and session |
-| How did the user's input shape the result? | Which requests and tool calls each prompt set off, and which tool calls were accepted or rejected |
+| How did the user's input shape the result? | Which requests and tool calls each prompt set off, which tool calls were accepted or rejected, and what the user typed in response to a plan or when rejecting a call |
 | Which prompts led to which commit? | Commits, with their time, session, and branch |
 
 **What Claude Code provides:** a plugin's hooks receive each prompt in full, with a `prompt_id`.
 The telemetry export puts the same ID on the requests and tool calls that the prompt set off, and
 its `tool_decision` events show whether a tool call was accepted or rejected. The hooks can also
 note the branch and commit after each command, which usually ties a commit to its prompt. They
-also receive the final message of each turn, and the questions and answers from a dialog.
+also receive the final message of each turn, the questions and answers from a dialog, and the
+plans that Claude presents. They should also receive the user's response to a plan or a rejected
+call, but that hasn't been tested (`ARCHITECTURE.md` section 9).
 
 **What is left out:** anything Claude writes before the final message of a turn, and the last
 message of a turn that the user interrupts. Claude Code's own transcript has these until it is
@@ -118,6 +123,8 @@ deleted.
 | User prompts | Full text, time, session, and the requests and tool calls each one set off |
 | Claude's final messages | Full text of the last message in each turn, time, session, and prompt |
 | Answers to Claude's questions | The question, its options, the user's answer, time, session, and prompt |
+| Plans | Full text of each plan Claude asks the user to approve, and the user's response, time, session, and prompt |
+| Feedback on tool calls | What the user typed when rejecting a call, the tool, time, session, and prompt |
 | Model requests | Model, tokens (input, output, cache read, and cache write), estimated cost, and duration |
 | Tool calls | Tool name, whether it succeeded, duration, and whether it was accepted or rejected |
 | Commits | Hash, time, session, branch, and the prompt it was recorded under [1] |
@@ -147,9 +154,9 @@ downstream tool has to check it against git's history.
 - **Never commit telemetry.** Records stay in the repo's folder, which git must ignore. This
   matters most in a public repo. If git doesn't ignore it, nothing is recorded.
 - **Only the user's account can read the records.**
-- **Record no content except the conversation text:** user prompts, Claude's final messages, and
-  its questions with the user's answers. If a one-off debugging session needs more, remove that
-  session's records afterwards.
+- **Record no content except the conversation text:** user prompts, Claude's final messages, its
+  questions and plans, and the user's responses to them and to tool calls. If a one-off debugging
+  session needs more, remove that session's records afterwards.
 - **Each clone can turn the conversation text off.** One switch covers all of it. Everything else
   is still recorded.
 - **Before sharing numbers in an issue or doc,** share totals, not raw lines. Times and branch
@@ -158,9 +165,9 @@ downstream tool has to check it against git's history.
 
 ### 4.1 Recorded conversation text
 
-Prompts, final messages, and answers can hold sensitive text. **Claude's messages can also quote
-code, file contents, or secrets that the user never typed.** The text is recorded by default, and
-these concerns are handled as follows:
+Prompts, final messages, plans, and responses can hold sensitive text. **Claude's messages can
+also quote code, file contents, or secrets that the user never typed.** The text is recorded by
+default, and these concerns are handled as follows:
 
 | Concern | Handling |
 |---|---|
