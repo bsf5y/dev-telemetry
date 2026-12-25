@@ -310,7 +310,7 @@ collector() {   # prints the process ID and port of this repo's collector, if it
 }
 
 start_collector() {
-  local running port="${DEV_TELEMETRY_PORT:-}" id; id=$(repo_id)
+  local running holder port="${DEV_TELEMETRY_PORT:-}" id; id=$(repo_id)
   local own="claude --settings .telemetry/export.json"
   [[ -n "$port" ]] || { notify "tokens aren't recorded. Turn on the export with \
 /dev-telemetry:setup, or start with: $own"; return; }
@@ -322,8 +322,15 @@ collector uses another port. Run .telemetry/bin/dev-telemetry stop, then start a
   fi
   command -v otelcol-contrib >/dev/null || { notify "otelcol-contrib isn't installed"; return; }
   if (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; then
-    notify "tokens aren't recorded, because port $port is in use, maybe by another repo's \
-collector. Stop that one, or start with: $own"; return
+    # A collector runs from its repo's .telemetry/, so its working directory names the repo.
+    holder=$(lsof -nP -t -iTCP:"$port" -sTCP:LISTEN 2>/dev/null | head -1)
+    holder=$(lsof -a -p "$holder" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p')
+    if [[ "$holder" == */.telemetry ]]; then
+      holder=" by the collector in ${holder%/.telemetry}. Run .telemetry/bin/dev-telemetry stop \
+there"
+    else holder=", maybe by another repo's collector. Stop that one"; fi
+    notify "tokens aren't recorded, because port $port is in use$holder, or start with: $own"
+    return
   fi
   cd "$store" || return
   DEV_TELEMETRY_REPO=$id nohup otelcol-contrib \
@@ -560,13 +567,18 @@ folder. Still to check:
   handled made-up hook input for them, but they haven't been tried in a real session, and the
   changed `dev_context` view hasn't been run. Does `PostToolUse` receive the answers in
   `tool_response`, as the script expects?
+- **Naming the repo that holds the port:** the script uses `lsof` for this. Where `lsof` isn't
+  installed, as on some Linux systems, the warning doesn't name the repo.
 - **Sandboxed commands:** can a test command that Claude runs in the sandbox write to
   `.telemetry/`, especially from a worktree?
 - **The rest of the plugin:** the skills, the marketplace install, updates, and Linux.
 
 ### To decide
 
-- **Collector lifetime:** should it stop by itself when no session in the repo is using it?
+- **Collector lifetime:** should it stop by itself when no session in the repo is using it? For
+  now it keeps running, and the warning in a second repo names the repo to stop it in. A
+  `SessionEnd` hook isn't enough alone, because a crash can skip it and other sessions may still
+  be open. **Decide at rollout step 3** (`SPEC.md` section 5), when two repos are in use.
 - **Test results from common formats:** should the script also read JUnit XML, which many test
   runners can write, so that projects don't have to extract the counts?
 

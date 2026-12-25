@@ -69,7 +69,9 @@ also deletes the records. **`git clean -x` deletes them too,** because it remove
 ### Two repos at once
 
 The personal settings use one port, so only one repo's collector can use it at a time. In a second
-repo, the plugin warns you that tokens aren't being recorded. You can:
+repo, the plugin warns you that tokens aren't being recorded, and names the first repo if it can.
+A collector keeps running after its sessions end, so this can happen even when the first repo has
+none open. You can:
 
 - **Stop the first repo's collector** with `.telemetry/bin/dev-telemetry stop` in that repo, then
   start a new session in the second.
