@@ -157,6 +157,7 @@ processors:
       - { key: user.id, action: delete }
       - { key: user.account_uuid, action: delete }
       - { key: user.account_id, action: delete }
+      - { key: user.groups, action: delete }
       - { key: organization.id, action: delete }
   resource/drop-identity:
     attributes: *identity
@@ -185,7 +186,7 @@ It runs from `.telemetry/`, because its output paths are relative.
   its records stored here.
 - **Keep `append: true`.** Without it, each restart empties the files.
 - **Keep the `drop-identity` steps.** Claude Code adds the signed-in user's email address to its
-  records.
+  records, and their groups if they sign in through an organization's Claude gateway.
 - **It keeps running after the session ends,** until `dev-telemetry stop` or a restart of the
   machine. Other sessions in the repo may be using it, and it doesn't block other repos, because
   each has its own port. Stop it after a plugin update that changes this file.
@@ -601,9 +602,11 @@ also adds conversation text that the hooks missed, within the limits below.
   hooks would have recorded, and none if `.telemetry/no-text` exists.
 - **Take the work item from `context.jsonl`,** or from git's reflog if the hooks weren't running.
 - **Check for duplicates by record, not by session,** so that a partly recorded session gets only
-  what it is missing. Import a request or tool call only if its ID isn't already in
-  `events.jsonl`. The export's `request_id` is `requestId` in the transcript, and its
-  `tool_use_id` is the ID of the tool call.
+  what it is missing. Import a request only if no `api_request` event in `events.jsonl` has its
+  ID, and a tool call only if no `tool_result` event has its ID, or a `tool_decision` event that
+  rejected it. Other events can carry the same IDs, even when the record itself was missed. The
+  export's `request_id` is `requestId` in the transcript, and its `tool_use_id` is the ID of the
+  tool call.
 - **If a record has no ID,** import it only if the collector recorded nothing from that session. A
   small gap is better than counting something twice.
 - **If a transcript has no IDs at all,** warn and import nothing from it, because its format has
@@ -661,6 +664,8 @@ own, and a worktree wrote to its main clone's folder. Still to check:
 - **Changes from the final review:** recording a question before it is answered, the once per
   session warnings, `init --new-port`, and ignoring other repos' folders have only been run on
   made-up input. Does `PreToolUse` run for a question that the user then dismisses?
+- **Metric and session ID settings:** `export.json` now sets both, but this hasn't been tried with
+  a real collector. Do they override a person's own settings?
 - **Sandboxed commands:** can a test command that Claude runs in the sandbox write to
   `.telemetry/`, especially from a worktree?
 - **Setup run again after an update:** `init` now rewrites `.telemetry/export.json`, which was
