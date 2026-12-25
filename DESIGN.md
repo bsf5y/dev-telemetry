@@ -36,8 +36,9 @@ at setup, or at any time with:
 .telemetry/bin/dev-telemetry init --no-text
 ```
 
-Everything else is still recorded. Text that was already recorded stays until you delete it. To
-turn it back on, use `init --text`.
+Everything else is still recorded, including the account details that Claude Code exports, such as
+your email address. Text that was already recorded stays until you delete it. To turn it back on,
+use `init --text`.
 
 **If you already export telemetry somewhere,** sessions started with the repo's settings report
 here instead of to your usual place. Other sessions aren't affected. If you set
@@ -134,4 +135,5 @@ script isn't written yet (`ARCHITECTURE.md` section 7).
 know to read them correctly.
 
 **Reading them with a hosted tool sends them off this machine.** That includes having Claude read
-them. They can hold the conversation text, so check what a tool does with it first.
+them. They can hold the conversation text and your account details, so check what a tool does with
+them first. If they need to be removed, that is up to the tool.

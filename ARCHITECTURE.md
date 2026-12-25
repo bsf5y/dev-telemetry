@@ -19,7 +19,7 @@ and it stores nothing from other projects.
 Records come from three sources:
 
 - **Claude Code's telemetry export** supplies tokens, tool calls, and active time. It goes to a
-  collector that belongs to this repo, which removes account details and writes files.
+  collector that belongs to this repo, which drops other projects' records and writes files.
 - **The plugin's hooks** supply the conversation text (prompts, Claude's messages, its
   questions and plans, and the user's responses), the branch, and the commit. A hook also starts
   the collector.
@@ -105,7 +105,7 @@ record it exports.
     "OTEL_EXPORTER_OTLP_LOGS_ENDPOINT": "@URL@/v1/logs",
     "OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE": "delta",
     "OTEL_METRICS_INCLUDE_SESSION_ID": "true",
-    "OTEL_METRICS_INCLUDE_ACCOUNT_UUID": "false",
+    "OTEL_METRICS_INCLUDE_ACCOUNT_UUID": "true",
     "OTEL_METRICS_INCLUDE_VERSION": "true",
     "OTEL_LOG_USER_PROMPTS": "0",
     "OTEL_LOG_ASSISTANT_RESPONSES": "0",
@@ -151,16 +151,6 @@ processors:
       - resource.attributes["dev_telemetry.repo"] != "${env:DEV_TELEMETRY_REPO}"
     log_conditions:
       - resource.attributes["dev_telemetry.repo"] != "${env:DEV_TELEMETRY_REPO}"
-  attributes/drop-identity:
-    actions: &identity
-      - { key: user.email, action: delete }
-      - { key: user.id, action: delete }
-      - { key: user.account_uuid, action: delete }
-      - { key: user.account_id, action: delete }
-      - { key: user.groups, action: delete }
-      - { key: organization.id, action: delete }
-  resource/drop-identity:
-    attributes: *identity
 
 exporters:
   file/metrics: { path: ./metrics.jsonl, append: true }
@@ -172,11 +162,11 @@ service:
   pipelines:
     metrics:
       receivers: [otlp]
-      processors: [filter/this-repo, attributes/drop-identity, resource/drop-identity]
+      processors: [filter/this-repo]
       exporters: [file/metrics]
     logs:
       receivers: [otlp]
-      processors: [filter/this-repo, attributes/drop-identity, resource/drop-identity]
+      processors: [filter/this-repo]
       exporters: [file/logs]
 ```
 
@@ -185,8 +175,9 @@ It runs from `.telemetry/`, because its output paths are relative.
 - **Keep the `this-repo` filter first.** Without it, a repo that picked the same port would have
   its records stored here.
 - **Keep `append: true`.** Without it, each restart empties the files.
-- **Keep the `drop-identity` steps.** Claude Code adds the signed-in user's email address to its
-  records, and their groups if they sign in through an organization's Claude gateway.
+- **It keeps account details.** Claude Code adds the signed-in user's email address, account IDs,
+  and organization ID to its records, and their groups if they sign in through an organization's
+  Claude gateway. The collector stores them as they are.
 - **It keeps running after the session ends,** until `dev-telemetry stop` or a restart of the
   machine. Other sessions in the repo may be using it, and it doesn't block other repos, because
   each has its own port. Stop it after a plugin update that changes this file.
@@ -620,7 +611,8 @@ also adds conversation text that the hooks missed, within the limits below.
 How the build meets `SPEC.md` section 4:
 
 - **Opt-in:** nothing is stored in a clone without `.telemetry/`.
-- **Account details:** the collector's `drop-identity` steps remove them.
+- **Account details:** they are kept in `events.jsonl` and `metrics.jsonl`. The other files don't
+  have them, but `context.jsonl` can be matched to them by session.
 - **Content:** only the hooks write conversation text, and `.telemetry/no-text` stops them. All
   `OTEL_LOG_*` switches are off.
 - **Secrets and backups:** the text isn't redacted, and the records aren't excluded from backups.
