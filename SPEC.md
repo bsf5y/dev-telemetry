@@ -40,7 +40,7 @@ Principles:
   which ones mattered is interpretation, and that belongs in a downstream tool.
 - **Record every interrupt.** Stopping Claude is as much a change of direction as a new prompt.
 - **Leave out other content.** No other model output, tool input or output, or file contents.
-  Other records hold IDs, counts, times, versions, and error types.
+  Other records hold IDs, account details, counts, times, versions, and error types.
 - **Telemetry never blocks the work.** If a record can't be written, warn once and carry on.
 - **Tokens are the main cost unit.** On a subscription, dollar figures are only an estimate at
   list prices. They are useful for comparing models, not as a bill.
@@ -139,7 +139,7 @@ interrupts by sending queued messages with `Ctrl+Enter`.
 | Tool calls | Tool name, whether it succeeded, duration, and whether it was accepted or rejected |
 | Commits | Hash, time, session, branch, and the prompt it was recorded under [1] |
 | Test runs | Time, commit, branch, passed, failed, and skipped counts, and duration |
-| Eval runs | Time, commit, agent and its version, model, cases, how many agreed, and tokens |
+| Eval runs | Time, commit, branch, agent and its version, model, cases, how many agreed, and tokens |
 
 [1] Usually the prompt that led to it. A commit made outside Claude Code is recorded under the
 next prompt. A pull, reset, or branch switch is also recorded as a change of commit, so a
@@ -152,7 +152,8 @@ downstream tool has to check it against git's history.
   changes.
 - **Sessions that weren't recorded live can be added later,** as far as Claude Code's own
   transcripts allow. No session is counted twice.
-- **Account details are removed** before anything is stored.
+- **Account details are kept** as Claude Code exports them, such as the user's email address and
+  account and organization IDs. Removing them, if that is needed, is up to a downstream tool.
 - **Test and eval results are reported in one format,** which Dev Telemetry defines. Each project
   puts its own results into that format. Supporting other formats is out of scope.
 - **Projects can add their own fields** to test and eval records.
@@ -168,9 +169,10 @@ downstream tool has to check it against git's history.
   questions and plans, and the user's responses to them and to tool calls. If a one-off debugging
   session needs more, remove that session's records afterwards.
 - **Each clone can turn the conversation text off.** One switch covers all of it. Everything else
-  is still recorded.
-- **Before sharing numbers in an issue or doc,** share totals, not raw lines. Times and branch
-  names can still say something about the work.
+  is still recorded, including account details.
+- **Before sharing numbers in an issue or doc,** share totals, not raw lines. Raw lines can
+  include the user's email address and account IDs. Times and branch names can still say something
+  about the work.
 - **It is safe to delete.** Removing the records loses history but breaks nothing.
 
 ### 4.1 Recorded conversation text
@@ -198,7 +200,7 @@ prompts aren't recorded in full.
 
 | Step | Add | Done when |
 |---|---|---|
-| 1. One repo | Session recording, and the switch for conversation text | A session shows up under its branch, with no email address in the files. With the text turned off, none is stored |
+| 1. One repo | Session recording, and the switch for conversation text | A session shows up under its branch, with its account details. With the text turned off, none of the text is stored |
 | 2. With the first tests and evals | Test and eval records | Each run adds one line with the right commit and branch |
 | 3. A second repo | Nothing new | Both work at once, and neither has any of the other's records |
 | 4. Another person | A published plugin | Someone else sets it up from the README alone |
