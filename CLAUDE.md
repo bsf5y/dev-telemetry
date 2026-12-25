@@ -21,8 +21,8 @@ Treat this repo as the whole project until the user says otherwise.
 
 - `README.md`: A short introduction for people new to the project: what it is, its status, and
   where to read more. Update it when the status or the basic steps change.
-- `BACKGROUND.md`: A survey of existing tools and the gaps they leave. It is written as if it came
-  before `SPEC.md`, so don't add references to the spec.
+- `docs/telemetry-background.md`: A survey of existing tools and the gaps they leave. It is
+  written as if it came before `SPEC.md`, so don't add references to the spec.
 - `SPEC.md`: What Dev Telemetry must do: principles, what to record, and privacy.
 - `DESIGN.md`: How it is used: setting it up and recording work.
 - `ARCHITECTURE.md`: How it is built: the plugin's layout, settings, hooks, collector, and

@@ -50,7 +50,7 @@ stop recording.
 
 | Document | Read it for |
 |---|---|
-| [BACKGROUND.md](BACKGROUND.md) | Existing tools, and the gaps they leave |
+| [docs/telemetry-background.md](docs/telemetry-background.md) | Existing tools, and the gaps they leave |
 | [SPEC.md](SPEC.md) | What the plugin must do, privacy, and the rollout plan |
 | [DESIGN.md](DESIGN.md) | Setting it up and recording work |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | How it is built, the tested code, and what is still untested |
