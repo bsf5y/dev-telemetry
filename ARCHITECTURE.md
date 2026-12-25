@@ -181,8 +181,9 @@ It runs from `.telemetry/`, because its output paths are relative.
 - **Keep `append: true`.** Without it, each restart empties the files.
 - **Keep the `drop-identity` steps.** Claude Code adds the signed-in user's email address to its
   records.
-- **It keeps running after the session ends,** because other sessions in the repo may be using it.
-  `dev-telemetry stop` stops it. Do that after a plugin update that changes this file.
+- **It keeps running after the session ends,** until `dev-telemetry stop` or a restart of the
+  machine. Other sessions in the repo may be using it, and it doesn't block other repos, because
+  each has its own port. Stop it after a plugin update that changes this file.
 
 ---
 
@@ -607,10 +608,8 @@ own, and a worktree wrote to its main clone's folder. Still to check:
 
 ### To decide
 
-- **Collector lifetime:** should it stop by itself when no session in the repo is using it? For
-  now it keeps running. A
-  `SessionEnd` hook isn't enough alone, because a crash can skip it and other sessions may still
-  be open. **Decide at rollout step 3** (`SPEC.md` section 5), when two repos are in use.
+- **A collector that stops during a session:** the hooks start one only when a session starts, so
+  tokens are lost until the next one. Should they also check at each prompt?
 
 ---
 
