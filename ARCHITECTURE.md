@@ -204,7 +204,7 @@ It runs from `.telemetry/`, because its output paths are relative.
 
 ## 4. Hooks and script
 
-One script does everything. The hooks call it on seven events. `hooks/hooks.json`:
+One script does everything. The hooks call it on eight events. `hooks/hooks.json`:
 
 ```json
 {
@@ -230,6 +230,10 @@ One script does everything. The hooks call it on seven events. `hooks/hooks.json
         "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/dev-telemetry", "hook"], "timeout": 5 }] }
     ],
     "PostToolBatch": [
+      { "hooks": [{ "type": "command", "command": "bash",
+        "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/dev-telemetry", "hook"], "timeout": 5 }] }
+    ],
+    "Interrupt": [
       { "hooks": [{ "type": "command", "command": "bash",
         "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/dev-telemetry", "hook"], "timeout": 5 }] }
     ],
@@ -365,6 +369,7 @@ case "$cmd" in
          else tostring end;
        {v: 1, ts: $ts, session_id, prompt_id, event: .hook_event_name,
         branch: $branch, commit: $commit}
+       + if .hook_event_name == "Interrupt" then {interrupt: {source, reason, via}} else {} end
        + if $text then {prompt, reply: .last_assistant_message,
            answers: (if .tool_name == "AskUserQuestion" then
              ((.tool_response.answers? // .tool_input.answers) as $a | .tool_input.questions
@@ -410,6 +415,9 @@ exit 0
   commit can change. It records only the branch and commit, never the command.
 - **It runs when a turn ends,** to record Claude's final message. Claude Code doesn't call the
   `Stop` hook when the user interrupts a turn, or when an API error ends it.
+- **It runs when a turn is interrupted,** to record who or what stopped it and why. This isn't
+  conversation text, so it is recorded even when the text is turned off. It needs Claude Code
+  2.1.335 or later, so `plugin.json` must require at least that version.
 - **It runs after `AskUserQuestion`,** because an answer picked in a dialog goes back to Claude as
   a tool result, not as a prompt. It records the question, the option labels, and the answer.
 - **It runs when Claude asks for permission,** to record a plan as it is presented, even if the
@@ -432,7 +440,7 @@ Everything is stored as JSON lines in `.telemetry/`:
 | File | Written by | Fields |
 |---|---|---|
 | `events.jsonl`, `metrics.jsonl` | The collector | Claude Code's export, in OpenTelemetry's format |
-| `context.jsonl` | The hooks | `v`, `ts`, `session_id`, `prompt_id`, `event`, `branch`, `commit`, and, unless turned off, `prompt`, `reply`, `answers`, `plan`, `feedback` |
+| `context.jsonl` | The hooks | `v`, `ts`, `session_id`, `prompt_id`, `event`, `branch`, `commit`, `interrupt`, and, unless turned off, `prompt`, `reply`, `answers`, `plan`, `feedback` |
 | `imported.jsonl` | The import script (section 7), not written yet | One line per request and tool call, in a format still to be decided |
 | `tests.jsonl` | The project's test command | `v`, `ts`, `commit`, `branch`, `dirty`, plus `passed`, `failed`, `skipped`, `ms` |
 | `evals.jsonl` | The project's eval command, if it builds agents | The same first five, plus `agent`, `agent_version`, `model`, `cases`, `agreed`, `input`, `output`, `cache_read`, `cache_write` |
@@ -446,6 +454,9 @@ In `context.jsonl`, only one of the text fields has a value on any line:
 | `answers` | `PostToolUse`, after a dialog | A list, with a `question`, `options`, and `answer` for each question |
 | `plan` | `PermissionRequest`, for a plan | The plan, as it was presented |
 | `feedback` | `PostToolBatch`, for a plan or a rejected call | A list, with the `tool`, `tool_use_id`, and `text` that Claude received for each call |
+
+`interrupt` has a value only for the `Interrupt` event. It holds the `source` (`user`, `session`,
+or `system`), the `reason`, such as `stop` or `permission_denied`, and `via`.
 
 `feedback` is the whole result, so it includes Claude Code's own wording as well as the user's.
 For an approved plan, it may repeat the plan.
@@ -508,6 +519,10 @@ The plugin doesn't read the records. Tools that do need to know the following.
   against `git log`.
 - **A commit made outside Claude Code** shows up at the next prompt, linked to that prompt, even
   though the prompt didn't cause it.
+
+- **An interrupted turn has an `Interrupt` line and no `Stop` line.** A turn with neither may have
+  ended with an API error, an exit, or `Ctrl+Enter`, which Claude Code doesn't report as an
+  interrupt.
 
 ### Tests and evals
 
@@ -582,6 +597,7 @@ folder. Still to check:
   made-up hook input. Does `PermissionRequest` run for a plan? Does `PostToolBatch` include
   rejected calls, with what the user typed? The script finds them by the wording of the result,
   which isn't documented and could change. Is anything typed when approving a call included?
+- **Interrupts:** also added after the prototype, and only run on made-up hook input.
 - **Plans in the `/plan` sidebar:** Claude Code carries these out without calling `ExitPlanMode`,
   so they aren't recorded. Is there another way to get them?
 - **Naming the repo that holds the port:** the script uses `lsof` for this. Where `lsof` isn't
@@ -596,8 +612,8 @@ folder. Still to check:
 ### To decide
 
 - **More of the conversation:** should the hooks also record what Claude writes before the final
-  message of a turn (`MessageDisplay`), and when the user interrupts (`Interrupt`)? The first runs
-  while text is streaming, so it could slow the display.
+  message of a turn (`MessageDisplay`)? It runs while text is streaming, so it could slow the
+  display.
 - **Collector lifetime:** should it stop by itself when no session in the repo is using it? For
   now it keeps running, and the warning in a second repo names the repo to stop it in. A
   `SessionEnd` hook isn't enough alone, because a crash can skip it and other sessions may still

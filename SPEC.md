@@ -35,6 +35,7 @@ Principles:
 - **Record every response the user gives,** not only prompts. That includes answers to questions,
   responses to plans, and what the user types when rejecting a tool call. **When in doubt, record
   more:** a downstream tool can ignore a record, but can't recover one that was never made.
+- **Record every interrupt.** Stopping Claude is as much a change of direction as a new prompt.
 - **Leave out other content.** No other model output, tool input or output, or file contents.
   Other records hold IDs, counts, times, versions, and error types.
 - **Telemetry never blocks the work.** If a record can't be written, warn once and carry on.
@@ -99,6 +100,7 @@ evidence that a downstream tool would need:
 | What was the user replying to? | The final message of each turn, each question asked in a dialog with its answer, and each plan |
 | Why did the user ask for each step or change of direction? | The same prompts, with their times and session |
 | How did the user's input shape the result? | Which requests and tool calls each prompt set off, which tool calls were accepted or rejected, and what the user typed in response to a plan or when rejecting a call |
+| Where did the user stop Claude? | Each interrupt, with its time, session, and prompt |
 | Which prompts led to which commit? | Commits, with their time, session, and branch |
 
 **What Claude Code provides:** a plugin's hooks receive each prompt in full, with a `prompt_id`.
@@ -111,7 +113,8 @@ call, but that hasn't been tested (`ARCHITECTURE.md` section 9).
 
 **What is left out:** anything Claude writes before the final message of a turn, and the last
 message of a turn that the user interrupts. Claude Code's own transcript has these until it is
-deleted.
+deleted. Claude Code also doesn't report an interrupt when it is exiting, or when the user
+interrupts by sending queued messages with `Ctrl+Enter`.
 
 ---
 
@@ -125,6 +128,7 @@ deleted.
 | Answers to Claude's questions | The question, its options, the user's answer, time, session, and prompt |
 | Plans | Full text of each plan Claude asks the user to approve, and the user's response, time, session, and prompt |
 | Feedback on tool calls | What the user typed when rejecting a call, the tool, time, session, and prompt |
+| Interrupts | What stopped the turn (the user, another session, or the system), the reason, time, session, and prompt |
 | Model requests | Model, tokens (input, output, cache read, and cache write), estimated cost, and duration |
 | Tool calls | Tool name, whether it succeeded, duration, and whether it was accepted or rejected |
 | Commits | Hash, time, session, branch, and the prompt it was recorded under [1] |
