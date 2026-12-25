@@ -36,13 +36,13 @@ You will need `git`, `bash`, `jq`, and `otelcol-contrib` (the OpenTelemetry Coll
 Linux come first.
 
 1. Install the plugin and run `/dev-telemetry:setup` in the repo.
-2. Add the export settings it shows you to `~/.claude/settings.json`. You do this once, and it
-   turns on the export for all your projects.
-3. Start a new session with `claude`, and work as usual, with one branch per feature or fix.
+2. Start each session with the command it shows you, `claude --settings .telemetry/export.json`.
+   If you forget, the plugin warns you that tokens aren't being recorded.
+3. Work as usual, with one branch per feature or fix.
 4. Point any tool that reads JSON lines at the records in `.telemetry/`.
 
-[DESIGN.md](DESIGN.md) has the full steps, including how to record two repos at once, record tests
-and evals, and stop recording.
+[DESIGN.md](DESIGN.md) has the full steps, including how to record tests and evals, and how to
+stop recording.
 
 ---
 

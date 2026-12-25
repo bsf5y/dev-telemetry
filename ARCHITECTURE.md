@@ -29,22 +29,20 @@ Records come from three sources:
 |---|---|
 | Plugin: hooks, script, config, setup skill | Its own git repo, which is also its marketplace |
 | Collector files and records | `.telemetry/` in each repo that was set up |
-| Repo ID | `.claude/settings.local.json` in the same repo |
-| Export settings | `~/.claude/settings.json` (recommended), or `.telemetry/export.json` |
+| Export settings, with the repo's port and ID | `.telemetry/export.json` in the same repo |
 
 **The folder is the switch.** The hooks and script do nothing in a repo without `.telemetry/`, so
 it doesn't matter if the plugin is installed for every project.
 
 ### Why it is built this way
 
-- **Why the export settings are personal:** a plugin can't turn on the export, and Claude Code
-  ignores exporter settings in a repo's own settings files, so that a repo can't turn on telemetry
-  by itself. Personal settings let people start Claude Code as usual.
-- **Why each repo has an ID:** personal settings send every project's telemetry to the same port.
-  The ID lets a repo's collector keep its own records and drop the rest. Unlike the exporter
-  settings, a repo's settings files are allowed to set it.
-- **Why `--settings` is still an option:** it gives a repo its own port, so that two repos can
-  record tokens at once. It also suits people whose personal settings already export elsewhere.
+- **Why sessions need `--settings`:** a plugin can't turn on the export, and Claude Code ignores
+  exporter settings in a repo's own settings files, so that a repo can't turn on telemetry by
+  itself. The command line is the only way to turn it on for one repo.
+- **Why not use personal settings:** they would make every project export to one port. Only one
+  repo's collector could use it at a time, and one left running would block the next repo.
+- **Why each repo has an ID:** two repos could pick the same port by chance. The ID lets a
+  collector drop records that aren't from its own repo's settings.
 - **Why hooks record the text, branch, and commit:** they still work when the export is off or
   the collector isn't running. They also follow a branch switch during a session, which a label
   set at the start can't.
@@ -67,7 +65,7 @@ dev-telemetry/
     collector.yaml       section 3
   skills/
     setup/SKILL.md       once per clone: check programs, ask whether to record the
-                         conversation text, run init, show the export settings
+                         conversation text, run init, show the start command
 ```
 
 - **Programs it needs:** `bash`, `git`, `jq`, and `otelcol-contrib`, from the [OpenTelemetry
@@ -85,21 +83,17 @@ dev-telemetry/
 
 ### Export settings
 
-Both ways of turning on the export use the plugin's `config/export.json`, with `@URL@` and
-`@PORT@` filled in:
-
-| | Personal settings (recommended) | `--settings .telemetry/export.json` |
-|---|---|---|
-| Written by | The person, from `dev-telemetry user-settings` | `dev-telemetry init` |
-| Port | 43180, the same for every repo | The repo's own, picked at random |
-| Repos recording tokens at once | One | Any number |
-| Projects that export | All | Only sessions started this way |
+`dev-telemetry init` writes `.telemetry/export.json` from the plugin's `config/export.json`. It
+fills in `@URL@` and `@PORT@` with a port picked at random for the repo, and `@LABELS@` with a
+random ID, such as `dev_telemetry.repo=0f3c9a1be2d47568`. Claude Code puts the labels on every
+record it exports.
 
 ```json
 {
   "env": {
     "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
     "DEV_TELEMETRY_PORT": "@PORT@",
+    "OTEL_RESOURCE_ATTRIBUTES": "@LABELS@",
     "OTEL_METRICS_EXPORTER": "otlp",
     "OTEL_LOGS_EXPORTER": "otlp",
     "OTEL_TRACES_EXPORTER": "none",
@@ -120,30 +114,20 @@ Both ways of turning on the export use the plugin's `config/export.json`, with `
 }
 ```
 
-- **Setup doesn't edit the personal settings.** It shows the block and explains what it turns on.
-  If those settings already export telemetry, it recommends `--settings` instead.
+- **The start command is** `claude --settings` with the path to this file. The script always shows
+  the full path, because a worktree doesn't have its own copy.
 - **The settings for each signal are there** so that `--settings` overrides any that the person
   already has.
-- **`DEV_TELEMETRY_PORT` reaches the hooks,** so they can tell whether the session is exporting.
+- **`DEV_TELEMETRY_PORT` reaches the hooks,** so they can tell whether the session was started
+  with this repo's settings, another repo's, or none.
 - **No content is in the export.** The hooks record the conversation text, so that the switch in
   section 4 controls all of it. Keep `OTEL_LOG_ASSISTANT_RESPONSES` at `0` explicitly: if it is
   unset, it follows the prompt setting.
 - **Settings managed by an organization still win,** and can send the export elsewhere.
-- **A plugin update can change this file.** Running setup again rewrites `.telemetry/export.json`
-  with the same port. The personal settings are the user's, so they have to replace that block
-  themselves.
-
-### Repo ID
-
-`init` adds a random ID to `.claude/settings.local.json`, and keeps whatever else is in the file:
-
-```json
-{ "env": { "OTEL_RESOURCE_ATTRIBUTES": "dev_telemetry.repo=0f3c9a1be2d47568" } }
-```
-
-Claude Code puts it on every record it exports. That file is personal to the clone, and worktrees
-use the main clone's copy. It replaces any value that the repo's shared settings or the person's
-own settings give the same variable.
+- **A plugin update can change these settings.** Running setup again rewrites the file, and keeps
+  the port and labels, including any labels the user added.
+- **Don't use one repo's file in another repo.** The second repo's telemetry would carry the first
+  one's ID and be stored there. The hook warns about this if the second repo is set up.
 
 ### Collector
 
@@ -192,8 +176,8 @@ service:
 
 It runs from `.telemetry/`, because its output paths are relative.
 
-- **Keep the `this-repo` filter first.** Without it, other projects' records would be stored here
-  while this collector is running.
+- **Keep the `this-repo` filter first.** Without it, a repo that picked the same port would have
+  its records stored here.
 - **Keep `append: true`.** Without it, each restart empties the files.
 - **Keep the `drop-identity` steps.** Claude Code adds the signed-in user's email address to its
   records.
@@ -257,7 +241,6 @@ One script does everything. The hooks call it on nine events. `hooks/hooks.json`
 # Records development work in this repo's .telemetry/ folder. Never fails its caller.
 #   dev-telemetry init [--no-text|--text]           set up this clone; turn conversation text
 #                                                   off or on
-#   dev-telemetry user-settings                     show the personal export settings
 #   dev-telemetry hook                              called by the plugin's hooks
 #   dev-telemetry record tests|evals key=value...   called by the project's commands
 #   dev-telemetry stop                              stop this repo's collector
@@ -265,14 +248,9 @@ umask 077
 warn() { echo "dev-telemetry: $1" >&2; exit 0; }
 notify() { jq -nc --arg m "dev-telemetry: $1" '{systemMessage: $m}'; }   # shown to the user
 git_() { git -C "$dir" "$@" 2>/dev/null; }
-export_settings() {   # fill in a port
-  jq --arg url "http://127.0.0.1:$1" --arg port "$1" \
-    '.env |= with_entries(.value |= (sub("@URL@"; $url) | sub("@PORT@"; $port)))' \
-    "$(dirname "$0")/../config/export.json"
-}
+setting() { jq -r --arg k "$1" '.env[$k] // empty' "$store/export.json" 2>/dev/null; }
 
 cmd="${1:-}"; shift
-[[ "$cmd" != user-settings ]] || { export_settings 43180; exit 0; }
 dir=$PWD
 if [[ "$cmd" == hook ]]; then
   input=$(cat)
@@ -289,11 +267,7 @@ common=$(git -C "$start" rev-parse --path-format=absolute --git-common-dir 2>/de
 if [[ "$common" == */.git ]]; then root=${common%/.git}
 else root=$(git -C "$start" rev-parse --show-toplevel); fi
 store="$root/.telemetry"
-local_settings="$root/.claude/settings.local.json"
-repo_id() {
-  jq -r '.env.OTEL_RESOURCE_ATTRIBUTES // ""' "$local_settings" 2>/dev/null |
-    tr ',' '\n' | sed -n 's/^dev_telemetry\.repo=//p'
-}
+own="claude --settings \"$store/export.json\""   # how to start a session
 
 if [[ "$cmd" == init ]]; then
   mkdir -p "$store/bin" && echo '*' > "$store/.gitignore"   # the folder ignores itself
@@ -301,23 +275,19 @@ if [[ "$cmd" == init ]]; then
     --no-text) touch "$store/no-text" || warn "couldn't turn the conversation text off" ;;
     --text) rm -f "$store/no-text" ;;
   esac
-  # Keep the port, but take any new settings from a plugin update. The copy of this script in
-  # .telemetry/bin has no template, so it leaves the file alone.
-  if [[ -f "$(dirname "$0")/../config/export.json" ]]; then
-    port=$(jq -r '.env.DEV_TELEMETRY_PORT // empty' "$store/export.json" 2>/dev/null)
-    new=$(export_settings "${port:-$((20000 + RANDOM % 12000))}") &&
+  # Keep the port and labels, but take any new settings from a plugin update. The copy of this
+  # script in .telemetry/bin has no template, so it leaves the file alone.
+  template="$(dirname "$0")/../config/export.json"
+  if [[ -f "$template" ]]; then
+    port=$(setting DEV_TELEMETRY_PORT); port=${port:-$((20000 + RANDOM % 12000))}
+    labels=$(setting OTEL_RESOURCE_ATTRIBUTES)
+    [[ "$labels" == *dev_telemetry.repo=* ]] ||
+      labels+="${labels:+,}dev_telemetry.repo=$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')"
+    new=$(jq --arg url "http://127.0.0.1:$port" --arg port "$port" --arg labels "$labels" \
+      '.env |= with_entries(.value |= (sub("@URL@"; $url) | sub("@PORT@"; $port)
+        | sub("@LABELS@"; $labels)))' "$template") &&
       printf '%s\n' "$new" > "$store/export.json"
   fi
-  if [[ -z "$(repo_id)" ]]; then
-    mkdir -p "$root/.claude"
-    [[ -s "$local_settings" ]] || echo '{}' > "$local_settings"
-    new=$(jq --arg id "dev_telemetry.repo=$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')" \
-      '.env.OTEL_RESOURCE_ATTRIBUTES |= if (. // "") == "" then $id else . + "," + $id end' \
-      "$local_settings") || warn "couldn't read $local_settings"
-    printf '%s\n' "$new" > "$local_settings"
-  fi
-  git -C "$root" check-ignore -q "$local_settings" ||
-    echo "Add .claude/settings.local.json to .gitignore, so that the repo's ID isn't committed"
 fi
 [[ -d "$store" ]] || exit 0                                 # this clone isn't set up
 git -C "$root" check-ignore -q "$store/events.jsonl" || warn ".telemetry/ isn't git-ignored"
@@ -333,26 +303,26 @@ collector() {   # prints the process ID and port of this repo's collector, if it
 }
 
 start_collector() {
-  local running holder port="${DEV_TELEMETRY_PORT:-}" id; id=$(repo_id)
-  local own="claude --settings .telemetry/export.json"
-  [[ -n "$port" ]] || { notify "tokens aren't recorded. Turn on the export with \
-/dev-telemetry:setup, or start with: $own"; return; }
-  [[ -n "$id" ]] || { notify "this repo has no ID. Run /dev-telemetry:setup"; return; }
+  local running port="${DEV_TELEMETRY_PORT:-}" own_port id
+  own_port=$(setting DEV_TELEMETRY_PORT)
+  id=$(setting OTEL_RESOURCE_ATTRIBUTES | tr ',' '\n' | sed -n 's/^dev_telemetry\.repo=//p')
+  [[ -n "$own_port" && -n "$id" ]] || {
+    notify "this repo's setup isn't finished. Run /dev-telemetry:setup"; return; }
+  [[ -n "$port" ]] || { notify "tokens and tool calls aren't recorded, because this session \
+wasn't started with this repo's settings. Exit, then run: $own (add --continue to resume)"
+    return; }
+  [[ "$port" == "$own_port" ]] || { notify "this session was started with another repo's \
+settings, so its tokens and tool calls may be stored in that repo, not here. Exit, then run: $own"
+    return; }
   if running=$(collector); then
     [[ "${running#* }" == "$port" ]] || notify "tokens aren't recorded, because this repo's \
-collector uses another port. Run .telemetry/bin/dev-telemetry stop, then start a new session"
+collector uses an old port. Run .telemetry/bin/dev-telemetry stop, then start a new session"
     return
   fi
   command -v otelcol-contrib >/dev/null || { notify "otelcol-contrib isn't installed"; return; }
   if (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; then
-    # A collector runs from its repo's .telemetry/, so its working directory names the repo.
-    holder=$(lsof -nP -t -iTCP:"$port" -sTCP:LISTEN 2>/dev/null | head -1)
-    holder=$(lsof -a -p "$holder" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p')
-    if [[ "$holder" == */.telemetry ]]; then
-      holder=" by the collector in ${holder%/.telemetry}. Run .telemetry/bin/dev-telemetry stop \
-there"
-    else holder=", maybe by another repo's collector. Stop that one"; fi
-    notify "tokens aren't recorded, because port $port is in use$holder, or start with: $own"
+    notify "tokens aren't recorded, because another program is using port $port. To pick a new \
+port, exit, delete $store/export.json, and run /dev-telemetry:setup again"
     return
   fi
   cd "$store" || return
@@ -363,7 +333,9 @@ there"
 }
 
 case "$cmd" in
-  init) touch "$store"/{events,metrics,context,tests,evals}.jsonl ;;
+  init)
+    touch "$store"/{events,metrics,context,tests,evals}.jsonl
+    echo "Start sessions in this repo with: $own" ;;
   hook)
     text=true; [[ ! -e "$store/no-text" ]] || text=false
     # How Claude Code starts the result of a call that the user rejected.
@@ -419,6 +391,8 @@ exit 0
 
 - **It never gets in the way.** It always exits with 0, the hooks have short timeouts, and it
   prints only warnings. Anything else a hook printed would be added to Claude's context.
+- **It warns when a session starts without this repo's settings,** and shows the command to use.
+  This is the main safeguard against lost tokens. It says nothing in a repo that isn't set up.
 - **It writes nothing if git doesn't ignore the folder.** The folder holds its own `.gitignore`,
   so the project's doesn't need to change.
 - **It runs after each Bash command,** successful or not, because that is when the branch or
@@ -584,7 +558,8 @@ How the build meets `SPEC.md` section 4:
   `OTEL_LOG_*` switches are off.
 - **Secrets and backups:** the text isn't redacted, and the records aren't excluded from backups.
   The setup skill says so when it asks whether to record the text.
-- **Other projects:** the collector drops any record without this repo's ID.
+- **Other projects:** the collector drops any record without this repo's ID. Projects that aren't
+  set up don't export anything here.
 - **Local only:** the collector listens on `127.0.0.1` and writes only to files.
 - **File access:** the script and collector create files that only the user can read.
 - **Git:** `.telemetry/` ignores itself, and the script checks that before writing.
@@ -595,18 +570,15 @@ How the build meets `SPEC.md` section 4:
 
 ### Not tested yet
 
-The prototype was loaded with `--plugin-dir` and run with `claude -p`. The personal settings were
-passed with `--settings` instead of being added to `~/.claude/settings.json`. Records stayed apart
-when two repos shared a port and when each had its own, and a worktree wrote to its main clone's
-folder. Still to check:
+The prototype was loaded with `--plugin-dir` and run with `claude -p`. The export settings were
+passed with `--settings`. Records stayed apart when two repos shared a port and when each had its
+own, and a worktree wrote to its main clone's folder. Still to check:
 
-- **Real personal settings:** does everything work the same from `~/.claude/settings.json`?
-- **Interactive sessions:** are the warnings easy to see? A repo's settings apply only after the
-  user trusts the folder, so does the first session's data carry the repo ID?
+- **Interactive sessions:** are the warnings easy to see?
 - **People who already export telemetry:** do the repo's settings fully replace theirs for the
   session?
-- **Desktop app and IDE extensions:** do the personal settings, the repo ID, and the hooks all
-  work there?
+- **Desktop app and IDE extensions:** do the hooks work there, and is there any way to pass the
+  settings?
 - **Prompts sent in the middle of a turn:** does the hook run for them, and with which
   `prompt_id`?
 - **Claude's final messages and dialog answers:** these were added after the prototype. The script
@@ -622,19 +594,21 @@ folder. Still to check:
   for subagents?
 - **Plans in the `/plan` sidebar:** Claude Code carries these out without calling `ExitPlanMode`,
   so they aren't recorded. Is there another way to get them?
-- **Naming the repo that holds the port:** the script uses `lsof` for this. Where `lsof` isn't
-  installed, as on some Linux systems, the warning doesn't name the repo.
 - **Sandboxed commands:** can a test command that Claude runs in the sandbox write to
   `.telemetry/`, especially from a worktree?
 - **Setup run again after an update:** `init` now rewrites `.telemetry/export.json`, which was
   added after the prototype. Does it work through the setup skill?
+- **The ID in `.telemetry/export.json`:** the prototype had it in `.claude/settings.local.json`.
+  Does it still reach every exported record?
+- **Resuming with `--continue`:** is a session that was started without the settings recorded in
+  full from the point where it is resumed with them?
 - **The import script** (section 7) isn't written.
 - **The rest of the plugin:** the setup skill, the marketplace install, updates, and Linux.
 
 ### To decide
 
 - **Collector lifetime:** should it stop by itself when no session in the repo is using it? For
-  now it keeps running, and the warning in a second repo names the repo to stop it in. A
+  now it keeps running. A
   `SessionEnd` hook isn't enough alone, because a crash can skip it and other sessions may still
   be open. **Decide at rollout step 3** (`SPEC.md` section 5), when two repos are in use.
 
