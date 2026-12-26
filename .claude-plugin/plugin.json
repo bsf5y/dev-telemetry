@@ -1,0 +1,10 @@
+{
+  "name": "dev-telemetry",
+  "version": "0.1.0",
+  "description": "Records the work of building a project: sessions, prompts, commits, tests, and evals.",
+  "author": { "name": "Wes Cravens", "email": "wcravens@bsf5y.com" },
+  "license": "MIT",
+  "homepage": "https://github.com/bsf5y/dev-telemetry",
+  "repository": "https://github.com/bsf5y/dev-telemetry",
+  "engines": { "claude-code": ">=2.1.335" }
+}

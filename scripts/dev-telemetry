@@ -1,0 +1,237 @@
+#!/usr/bin/env bash
+# Records development work in this repo's .telemetry/ folder. Never fails its caller.
+#   dev-telemetry init [--no-text|--text]           set up this clone; turn conversation text
+#                                                   off or on
+#   dev-telemetry init --new-port                   pick another port, and keep the ID and labels
+#   dev-telemetry check                             show what setup needs to know; changes nothing
+#   dev-telemetry hook                              called by the plugin's hooks
+#   dev-telemetry record tests|evals key=value...   called by the project's commands
+#   dev-telemetry stop                              stop this repo's collector
+# shellcheck disable=SC2015   # in A && B || C, C is meant to run if either one fails
+umask 077
+warn() { echo "dev-telemetry: $1" >&2; exit 0; }
+
+# A hook may print only one JSON object, so messages for the user are collected and shown at exit.
+notice=""; newline=$'\n'
+notify() { notice+="${notice:+$newline}dev-telemetry: $1"; }
+# shellcheck disable=SC2317,SC2329   # called by the trap. Older versions report SC2317
+show_notice() {   # the plain version is for when jq is missing
+  [[ -z "$notice" ]] || jq -nc --arg m "$notice" '{systemMessage: $m}' 2>/dev/null ||
+    printf '{"systemMessage":"%s"}\n' "$notice"
+}
+trap show_notice EXIT
+# Empty folders that mark what was shown. They aren't in .telemetry/, because that may be what can't
+# be written.
+marker() { echo "${TMPDIR:-/tmp}/dev-telemetry-$session-$1"; }
+notify_once() {   # notify_once KIND MESSAGE: warn once per session about each kind of problem
+  # Claude Code ignores what these two events print, so leave the warning for the next event.
+  [[ "$event" != MessageDisplay && "$event" != Interrupt ]] || return 0
+  local seen; seen=$(marker "$1")
+  mkdir "$seen" 2>/dev/null || [[ ! -d "$seen" ]] || return 0
+  notify "$2"
+}
+cannot_record() {   # cannot_record KIND MESSAGE: warn, and stop
+  [[ "$cmd" == hook ]] || warn "$2"
+  notify_once "$1" "$2"; exit 0
+}
+
+git_() { git -C "$dir" "$@" 2>/dev/null; }
+append() {   # append FILE LINE: add one line in a single write, because pieces of long lines get
+             # mixed up when several hooks write at once. dd collects its input up to obs first.
+  printf '%s\n' "$2" | dd ibs=65536 obs=16777216 2>/dev/null >> "$1"
+}
+install_copy() {   # replace the copy in one step, because a command may be running the old one
+  local new="$store/bin/.new.$$"
+  cp "$1" "$new" && chmod u+x "$new" && mv -f "$new" "$store/bin/dev-telemetry"
+}
+setting() { jq -r --arg k "$1" '.env[$k] // empty' "$store/export.json" 2>/dev/null; }
+
+cmd="${1:-}"; shift
+dir=$PWD; session=unknown; event=""
+if [[ "$cmd" == hook ]]; then
+  input=$(cat)
+  # Read these without jq, so that a missing jq can be reported.
+  [[ "$input" =~ \"session_id\":\ *\"([A-Za-z0-9_-]+)\" ]] && session=${BASH_REMATCH[1]}
+  [[ "$input" =~ \"hook_event_name\":\ *\"([A-Za-z]+)\" ]] && event=${BASH_REMATCH[1]}
+  dir=$(jq -r '.cwd' <<<"$input" 2>/dev/null); dir=${dir:-$PWD}
+  start="${CLAUDE_PROJECT_DIR:-$dir}"
+elif [[ "$0" == */.telemetry/bin/dev-telemetry && ( "$cmd" == init || "$cmd" == stop ) ]]; then
+  dir=$(cd "${0%/*}/../.." && pwd -P); start=$dir   # the copy's own repo, wherever it is run from
+else
+  start=$dir
+fi
+
+# All worktrees of a repo share the main worktree's folder.
+common=$(git -C "$start" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || {
+  [[ "$cmd" != check ]] || { echo "repo: none"; exit 0; }
+  [[ "$cmd" == hook ]] || warn "not in a git repo"; exit 0
+}
+if [[ "$common" == */.git ]]; then root=${common%/.git}
+else root=$(git -C "$start" rev-parse --show-toplevel); fi
+store="$root/.telemetry"
+# If Claude has moved to a folder outside this repo, don't record that folder's branch and commit.
+[[ "$(git_ rev-parse --path-format=absolute --git-common-dir)" == "$common" ]] || dir=$start
+own="claude --settings \"$store/export.json\""   # how to start a session
+
+if [[ "$cmd" == check ]]; then
+  echo "repo: $root"
+  for program in jq otelcol-contrib; do
+    if command -v "$program" >/dev/null; then echo "$program: found"; else echo "$program: missing"; fi
+  done
+  if [[ ! -e "$store/export.json" ]]; then echo "text: not set"
+  elif [[ -e "$store/no-text" ]]; then echo "text: off"
+  else echo "text: on"; fi
+  exit 0
+fi
+if [[ "$cmd" == init ]]; then
+  mkdir -p "$store/bin" && echo '*' > "$store/.gitignore"   # the folder ignores itself
+  case "${1:-}" in
+    --no-text) touch "$store/no-text" || warn "couldn't turn the conversation text off" ;;
+    --text) rm -f "$store/no-text" ;;
+  esac
+  # Keep the port and labels, but take any new settings from a plugin update. The copy of this
+  # script in .telemetry/bin has no template, so it leaves the file alone, except to change the
+  # port.
+  template="$(dirname "$0")/../config/export.json"
+  [[ -f "$template" || "${1:-}" != --new-port ]] || template="$store/export.json"
+  if [[ -f "$template" ]]; then
+    port=$(setting DEV_TELEMETRY_PORT)
+    [[ -n "$port" && "${1:-}" != --new-port ]] || port=$((20000 + RANDOM % 12000))
+    labels=$(setting OTEL_RESOURCE_ATTRIBUTES)
+    [[ "$labels" == *dev_telemetry.repo=* ]] ||
+      labels+="${labels:+,}dev_telemetry.repo=$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')"
+    new=$(jq --arg url "http://127.0.0.1:$port" --arg port "$port" --arg labels "$labels" \
+      '.env |= with_entries(.value |= (sub("^(@URL@|http://127[.]0[.]0[.]1:[0-9]+)"; $url)
+         | sub("@LABELS@"; $labels)))
+       | .env.DEV_TELEMETRY_PORT = $port' "$template") &&
+      printf '%s\n' "$new" > "$store/export.json"
+    install_copy "$0"
+  fi
+fi
+[[ -d "$store" ]] || exit 0                                 # this clone isn't set up
+command -v jq >/dev/null || cannot_record jq "nothing is recorded, because jq isn't installed"
+git -C "$root" check-ignore -q "$store/events.jsonl" ||
+  cannot_record ignore "nothing is recorded, because .telemetry/ isn't git-ignored"
+
+# shellcheck disable=SC2016   # these are jq's variables
+now='def ms: . as $t | ($t | strftime("%Y-%m-%dT%H:%M:%S."))
+  + ("00\($t * 1000 % 1000 | floor)" | .[-3:]) + "Z"; now | ms'
+ts=$(jq -nr "$now"); branch=$(git_ branch --show-current)
+commit=$(git_ rev-parse -q --verify HEAD)
+
+collector() {   # prints the process ID and port of this repo's collector, if it is running
+  local pid port; read -r pid port 2>/dev/null < "$store/collector.pid" || return 1
+  [[ "$(ps -p "$pid" -o command= 2>/dev/null)" == *otelcol-contrib* ]] && echo "$pid $port"
+}
+
+port_open() { (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null; }
+
+start_collector() {   # runs when a session starts, and at each prompt in case the collector stopped
+  if [[ "$event" == SessionStart ]]; then rmdir "$(marker collector)" 2>/dev/null
+  # After a warning, leave it until the next session, so that each prompt isn't held up.
+  elif [[ -d "$(marker collector)" ]]; then return; fi
+  local running own_port id port="${DEV_TELEMETRY_PORT:-}"
+  own_port=$(setting DEV_TELEMETRY_PORT)
+  id=$(setting OTEL_RESOURCE_ATTRIBUTES | tr ',' '\n' | sed -n 's/^dev_telemetry\.repo=//p')
+  [[ -n "$own_port" && -n "$id" ]] || {
+    notify_once collector "this repo's setup isn't finished. Run /dev-telemetry:setup"; return; }
+  [[ -n "$port" ]] || { notify_once collector "tokens and tool calls aren't recorded, because this \
+session wasn't started with this repo's settings. Exit, then run: $own (add --continue to resume)"
+    return; }
+  [[ "$port" == "$own_port" ]] || { notify_once collector "this session was started with another \
+repo's settings, so its tokens and tool calls may be stored in that repo, not here. Exit, then \
+run: $own"
+    return; }
+  if running=$(collector); then
+    [[ "${running#* }" == "$port" ]] || notify_once collector "tokens aren't recorded, because \
+this repo's collector uses an old port. Run .telemetry/bin/dev-telemetry stop, then start a new \
+session"
+    return
+  fi
+  command -v otelcol-contrib >/dev/null || {
+    notify_once collector "tokens aren't recorded, because otelcol-contrib isn't installed"
+    return; }
+  if port_open "$port"; then
+    notify_once collector "tokens aren't recorded, because another program is using port $port. \
+Exit, run .telemetry/bin/dev-telemetry init --new-port, then start a new session"
+    return
+  fi
+  cd "$store" || return
+  [[ ! -s collector.log ]] || mv -f collector.log collector.old.log   # it may say why it stopped
+  DEV_TELEMETRY_REPO=$id nohup otelcol-contrib \
+    --config "$CLAUDE_PLUGIN_ROOT/config/collector.yaml" > collector.log 2>&1 &
+  local pid=$!; sleep 1
+  if kill -0 "$pid" 2>/dev/null; then echo "$pid $port" > collector.pid
+  # If the port is open, another session started one at the same moment, and this one gave way.
+  elif ! port_open "$port"; then
+    notify_once collector "tokens aren't recorded, because the collector didn't start. \
+$store/collector.log may say why"
+  fi
+}
+
+case "$cmd" in
+  init)
+    touch "$store"/{events,metrics,context,tests,evals}.jsonl
+    echo "Start sessions in this repo with: $own" ;;
+  hook)
+    text=true; [[ ! -e "$store/no-text" ]] || text=false
+    # How Claude Code starts the result of a call that the user rejected.
+    rejected="The user doesn't want to proceed with this tool use"
+    line=$(jq -c --arg ts "$ts" --arg branch "$branch" --arg commit "$commit" --argjson text $text \
+      --arg rejected "$rejected" \
+      'def result: if type == "array" then map(.text? // empty) | join("\n")
+         else tostring end;
+       {v: 1, ts: $ts, session_id, prompt_id, event: .hook_event_name,
+        branch: $branch, commit: $commit}
+       + if .hook_event_name == "Interrupt" then {interrupt: {source, reason, via}} else {} end
+       + if $text then {prompt, reply: .last_assistant_message,
+           questions: (if .hook_event_name == "PreToolUse" and .tool_name == "AskUserQuestion"
+             then .tool_input.questions | map({question, options: [.options[]?.label]})
+             else null end),
+           answers: (if .hook_event_name == "PostToolUse" and .tool_name == "AskUserQuestion" then
+             ((.tool_response.answers? // .tool_input.answers) as $a | .tool_input.questions
+              | map({question, options: [.options[]?.label], answer: $a[.question]}))
+             else null end),
+           message: (if .hook_event_name == "MessageDisplay"
+             then {id: .message_id, index, final, text: .delta} else null end),
+           plan: (if .hook_event_name == "PermissionRequest" and .tool_name == "ExitPlanMode"
+             then .tool_input.plan else null end),
+           feedback: (if .hook_event_name == "PostToolBatch" then
+             [.tool_calls[]? | {tool: .tool_name, tool_use_id, text: (.tool_response | result)}
+              | select(.tool == "ExitPlanMode" or (.text | startswith($rejected)))]
+             | if . == [] then null else . end
+             else null end)}
+         else {} end
+       # These events run often, so keep them only when they add text.
+       | select((.event | IN("PreToolUse", "PermissionRequest", "PostToolBatch",
+                             "MessageDisplay") | not)
+                or .questions != null or .plan != null or .feedback != null
+                or .message != null)' <<<"$input") &&
+      { [[ -z "$line" ]] || append "$store/context.jsonl" "$line"; } ||
+      notify_once write "couldn't write a record"
+    if [[ "$event" == SessionStart ]]; then
+      install_copy "$CLAUDE_PLUGIN_ROOT/scripts/dev-telemetry"
+    fi
+    [[ "$event" != SessionStart && "$event" != UserPromptSubmit ]] || start_collector ;;
+  record)
+    kind="${1:-}"; shift
+    [[ "$kind" == tests || "$kind" == evals ]] || warn "unknown record: $kind"
+    dirty=false; [[ -z "$(git_ status --porcelain)" ]] || dirty=true
+    for pair in "$@"; do
+      [[ "$pair" =~ ^[^=]+= ]] ||
+        echo "dev-telemetry: ignored \"$pair\", because it isn't key=value" >&2
+    done
+    # Store only plain numbers, true, and false as such. Hashes and versions stay as text.
+    line=$(jq -nc --arg ts "$ts" --arg branch "$branch" --arg commit "$commit" --argjson dirty $dirty \
+      '{v: 1, ts: $ts, commit: $commit, branch: $branch, dirty: $dirty}
+       + ($ARGS.positional | map(capture("^(?<key>[^=]+)=(?<value>.*)$"; "s")
+            | if (.key | IN("agent", "agent_version", "model") | not) and (.value
+                | test("^(true|false|-?(0|[1-9][0-9]{0,14})([.][0-9]+)?)$"))
+              then .value |= fromjson else . end) | from_entries)' \
+      --args -- "$@") && append "$store/$kind.jsonl" "$line" || warn "couldn't write the $kind record" ;;
+  stop)
+    if running=$(collector); then kill "${running% *}"
+    else warn "no collector is running for $root"; fi ;;
+  *) warn "unknown command: $cmd" ;;
+esac
+exit 0
