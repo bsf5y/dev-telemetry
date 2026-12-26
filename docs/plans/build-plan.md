@@ -41,7 +41,7 @@ Each phase ends in something that works. Phases 1 to 4 follow the rollout in `SP
 | 2. Real sessions | Every hook record is confirmed against real input | 1 | Install `otelcol-contrib`, with `scripts/install-collector`; take part in interactive sessions |
 | 3. Setup skill | `/dev-telemetry:setup` works, and this repo records its own build | 1, 2 | Run the skill |
 | 4. Two repos and Linux | Repos stay apart, and the script and collector work on Linux | 3 | - |
-| 5. Publishing | The user installs it from the README alone | 4 | Approve publishing, then follow the README |
+| 5. Publishing | The user installs it from the README alone | 4 | Follow the README in another repo (done) |
 | 6. Import | Missed sessions are added from transcripts | 5 | - |
 
 ---
@@ -200,9 +200,12 @@ beyond a comment for `shellcheck`. Notes:
 
 ## 7. Phases 5 and 6: publishing and import
 
-**Phase 5** is prepared but not finished. The license, release notes, and README are written, and
-step 2 passed on December 26, 2026, from a local copy of the marketplace in a temporary Claude
-Code config folder, so the user's settings weren't touched. **Still to do:** publish, then step 3.
+**Phase 5 was done December 26, 2026.** Version 0.1.0 is published at
+[bsf5y/dev-telemetry](https://github.com/bsf5y/dev-telemetry). Installing it from GitHub worked,
+and so did an update and an uninstall from a local copy of the marketplace. These ran in a
+temporary Claude Code config folder, so the user's settings weren't touched. The user then
+installed it in another repo, and confirmed that it records there. **Not covered:** an update from
+GitHub, and an install by someone new to the project.
 
 1. Rewrite the README around the real install steps, and add release notes.
 2. Test the marketplace install, an update, and an uninstall. **This changes the user's own Claude
