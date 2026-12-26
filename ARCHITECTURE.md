@@ -2,7 +2,7 @@
 
 *How Dev Telemetry is built. What it must do is in [SPEC.md](SPEC.md), and how it is used is in
 [DESIGN.md](DESIGN.md). If this file disagrees with `SPEC.md`, the spec wins. The code here was
-tested as a prototype plugin on macOS, with Claude Code 2.1.358 and OpenTelemetry Collector
+first tested as a prototype plugin on macOS, with Claude Code 2.1.358 and OpenTelemetry Collector
 0.167.0. Section 9 lists what that test didn't cover, including later additions. Reviewed December
 25, 2026.*
 
@@ -57,6 +57,7 @@ dev-telemetry/
     plugin.json          name, version, and lowest supported Claude Code version (engines)
   hooks/hooks.json       section 4
   scripts/dev-telemetry  section 4
+  tests/run              tests for the script, in temporary repos with made-up hook input
   config/
     export.json          section 3
     collector.yaml       section 3
@@ -70,8 +71,8 @@ dev-telemetry/
   plugin doesn't download programs. The setup skill reports what is missing.
 - **Platforms:** macOS and Linux first. Windows would need different scripts.
 - **Setup runs only when the user types it,** not when Claude decides to.
-- **The script is copied** to `.telemetry/bin/` when a session starts, because the plugin's own
-  path changes with each update. The project's commands and people use the copy.
+- **The script is copied** to `.telemetry/bin/` by setup and when a session starts, because the
+  plugin's own path changes with each update. The project's commands and people use the copy.
 - **Set `version` in `plugin.json`,** so that people get a change only when it is released.
 
 ---
@@ -127,6 +128,8 @@ ten events, which are listed in [hooks/hooks.json](hooks/hooks.json).
 
 - **It never gets in the way.** It always exits with 0, the hooks have short timeouts, and it
   prints only warnings. Anything else a hook printed would be added to Claude's context.
+- **It adds each record in a single write.** Otherwise, long records from hooks that run at the
+  same moment get mixed up. Up to 200 KB was tested on macOS.
 - **It warns once per session about each problem** that stops it recording: `jq` is missing, git
   doesn't ignore the folder, or a record can't be written. Empty marker folders in the system's
   temp folder keep track of what was shown.
@@ -210,7 +213,8 @@ The project's test and eval commands call `dev-telemetry record` (`DESIGN.md` se
 - **It is the only format.** The script doesn't read test runners' own reports. Each project turns
   its results into these fields.
 - **Eval records hold counts only.** The labeled cases are fixtures.
-- **It never fails the caller,** and does nothing in a clone that isn't set up.
+- **It never fails the caller,** and does nothing in a clone that isn't set up. It warns about an
+  argument that isn't `key=value`, and records the rest.
 
 ### Shared keys
 
@@ -345,7 +349,7 @@ own, and a worktree wrote to its main clone's folder. Still to check:
   which isn't documented and could change. Is anything typed when approving a call included?
 - **Messages during a turn, and interrupts:** also added after the prototype, and only run on
   made-up hook input. Do long messages stay smooth on screen, and are any pieces lost when a
-  session ends? Can two hooks writing at once mix up their lines? Does `MessageDisplay` also run
+  session ends? Does `MessageDisplay` also run
   for subagents?
 - **Plans in the `/plan` sidebar:** Claude Code carries these out without calling `ExitPlanMode`,
   so they aren't recorded. Is there another way to get them?
@@ -363,6 +367,7 @@ own, and a worktree wrote to its main clone's folder. Still to check:
 - **Resuming with `--continue`:** is a session that was started without the settings recorded in
   full from the point where it is resumed with them?
 - **The import script** (section 7) isn't written.
+- **Writing at the same time on Linux:** do long records stay whole there, as they do on macOS?
 - **The rest of the plugin:** the setup skill, the marketplace install, updates, and Linux.
 
 ### To decide

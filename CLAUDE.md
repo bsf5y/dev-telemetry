@@ -4,8 +4,8 @@ This file provides guidance to Claude Code when working in this repository.
 
 Dev Telemetry is a Claude Code plugin that records the work of building software. It only logs:
 viewing, analysis, and reporting belong in other tools. Any project can adopt it, and it works on
-one repo at a time. It is being built in phases, following `docs/plans/build-plan.md`, and can't be
-installed yet.
+one repo at a time. It is being built in phases, following `docs/plans/build-plan.md`, and can't
+be installed yet.
 
 ## Stay inside this repo
 
@@ -27,12 +27,25 @@ Treat this repo as the whole project until the user says otherwise.
 - `DESIGN.md`: How it is used: setting it up and recording work.
 - `ARCHITECTURE.md`: How it is built: the plugin's layout, settings, hooks, collector, and
   records. If it disagrees with `SPEC.md`, the spec wins.
-- `.claude-plugin/`, `hooks/`, `config/`, `scripts/`: The plugin itself. `ARCHITECTURE.md` section 2
-  says what each file is for.
+- `.claude-plugin/`, `hooks/`, `config/`, `scripts/`: The plugin itself. `ARCHITECTURE.md`
+  section 2 says what each file is for.
+- `tests/run`: The tests for the plugin's script.
 - `docs/plans/`: Plans for carrying out the work. `build-plan.md` covers building the plugin.
 
 Keep each concern in its own file, and point to the others instead of repeating them. `SPEC.md`
 and `ARCHITECTURE.md` each end with their own open questions.
+
+## Checking the code
+
+Run these before committing a change to the plugin:
+
+- `/bin/bash tests/run`: the tests. On macOS this is `bash` 3.2, the oldest version supported. Add
+  part of a test's name to run only the tests that match.
+- `shellcheck scripts/dev-telemetry tests/run`: must print nothing.
+- `claude plugin validate .`: must pass. It warns that the plugin won't load this `CLAUDE.md`,
+  which is expected, so don't use `--strict`.
+
+Add a test with every fix, and see it fail first.
 
 ## Keeping the documents current
 

@@ -13,7 +13,7 @@ The code blocks in `ARCHITECTURE.md` were extracted and run in a throwaway repo,
 input. Setup, hook records, test records, and the missing settings warning all worked. The
 collector wasn't run, because `otelcol-contrib` isn't installed on this machine.
 
-**Three problems turned up:**
+**Three problems turned up,** all fixed in phase 1:
 
 | Problem | Evidence | Fix in |
 |---|---|---|
@@ -48,6 +48,17 @@ Each phase ends in something that works. Phases 1 to 4 follow the rollout in `SP
 
 ## 3. Phase 1: files and tests
 
+**Done December 26, 2026,** on macOS. All 26 tests pass, and `shellcheck` is clean. Notes:
+
+- **The tests found a fourth problem,** now fixed: a question that hadn't been answered yet was
+  also recorded in `answers`, with a null answer.
+- **Records are added in a single `dd` write,** not under a lock. Docker wasn't running, so this
+  still has to be checked on Linux, in phase 4.
+- **`claude plugin validate` passes, but not with `--strict`.** Its only warning is that a plugin
+  doesn't load a `CLAUDE.md` at its root. That file is for working on this repo, so it stays.
+- **Not covered:** the collector is a stand-in in the tests, and all hook input is made up. Phase
+  2 uses the real ones.
+
 1. **Save each code block as its file,** and replace the block with a pointer in the same commit:
    `config/export.json`, `config/collector.yaml`, `hooks/hooks.json`, and `scripts/dev-telemetry`.
 2. **Write `.claude-plugin/plugin.json` and `marketplace.json`.** Set `version` to `0.1.0`, and
@@ -76,7 +87,7 @@ Each phase ends in something that works. Phases 1 to 4 follow the rollout in `SP
 - Many large records written at once.
 
 **Done when:** `tests/run` passes with the `bash` 3.2 that comes with macOS, `shellcheck` is
-clean, and `claude plugin validate --strict .` passes.
+clean, and `claude plugin validate .` passes.
 
 ---
 
@@ -143,8 +154,9 @@ covered by the script's tests, since this repo has no evals.
 - **Two repos at once,** with their own ports, and then forced onto the same port. Neither may
   hold any of the other's records.
 - **Port problems:** another program on the port, `init --new-port`, and an old collector.
-- **Linux, in a container:** run `tests/run`, and send sample records through the collector. This
-  doesn't cover a real Claude Code session on Linux, so say so in the README unless one is run.
+- **Linux, in a container:** run `tests/run`, including its check of long records written at once,
+  and send sample records through the collector. This doesn't cover a real Claude Code session on
+  Linux, so say so in the README unless one is run.
 - **Updates:** change the export and collector settings, then follow the steps in `DESIGN.md`.
 
 **Done when:** rollout step 3 passes, and the Linux run is clean.
@@ -187,7 +199,7 @@ early sessions are worth keeping.
   `dev` at the end of each phase.
 - **Update the documents in the same commit** as the code. Phase 1 also changes the status in
   `README.md` and adds the test commands to `CLAUDE.md`.
-- **Watch the cost of the hooks.** A hook call takes about 50 ms now, and some run after every
+- **Watch the cost of the hooks.** A hook call takes about 55 ms now, and some run after every
   batch of tool calls. Measure again after each change to that path.
 - **Keep this plan current:** mark a phase done when its check passes, and note anything skipped.
 
