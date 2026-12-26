@@ -355,10 +355,13 @@ How the build meets `SPEC.md` section 4:
 
 Tested on macOS with Claude Code 2.1.358, in interactive and `claude -p` sessions, with the plugin
 loaded by `--plugin-dir` and a real collector. Recording, resuming with `--continue`, and turning
-the text off all worked, and so did the setup skill, including its question. Still to check:
+the text off all worked, and so did the setup skill, including its question.
 
-- **Two repos at once, and port conflicts:** only the prototype was tested with two repos. Port
-  conflicts have only been tested with a stand-in collector, or not at all.
+Two repos recorded at once without mixing, on their own ports and when forced onto the same one.
+Another program on the port, a collector left on an old port, and a change to the export and
+collector settings were also tested, and the documented steps fixed each one. On Debian 13, the
+script and the real collector worked, with made-up hook input and records. Still to check:
+
 - **People who already export telemetry:** the repo's settings replaced `OTEL_*` variables set in
   the shell. Do they also replace ones from a person's own settings file?
 - **Desktop app and IDE extensions:** do the hooks work there, and is there any way to pass the
@@ -370,7 +373,7 @@ the text off all worked, and so did the setup skill, including its question. Sti
 - **What subagents write:** in one test, `MessageDisplay` didn't run for a subagent. Its tool
   calls are recorded under the prompt that started it.
 - **The import script** (section 7) isn't written.
-- **The rest of the plugin:** the marketplace install, updates, and a real
+- **The rest of the plugin:** the marketplace install, updating an installed plugin, and a real
   session on Linux.
 
 ---

@@ -173,6 +173,20 @@ covered by the script's tests, since this repo has no evals.
 
 ## 6. Phase 4: two repos and Linux
 
+**Done December 26, 2026,** on macOS and in a Debian 13 container. The script needed no changes
+beyond a comment for `shellcheck`. Notes:
+
+- **Neither repo held any of the other's records,** in real sessions run at once on their own
+  ports, and in sessions run one after the other on a shared port. The second repo was warned, and
+  recorded its tokens again after `init --new-port`.
+- **If two repos on one port start at the same moment,** the one that loses gets no warning at the
+  start. It is warned at its first prompt, before any tokens are used.
+- **A session can start right after `stop`.** The collector came back in all 5 tries.
+- **After an update,** setup kept the port, ID, and an added label. The new collector settings
+  applied after `stop` and a new session.
+- **Not covered:** a real Claude Code session on Linux. Linux was tested with made-up hook input
+  and records sent to the real collector.
+
 - **Two repos at once,** with their own ports, and then forced onto the same port. Neither may
   hold any of the other's records.
 - **Port problems:** another program on the port, `init --new-port`, and an old collector.
