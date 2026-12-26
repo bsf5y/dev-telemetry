@@ -57,6 +57,8 @@ dev-telemetry/
   hooks/hooks.json       section 4
   scripts/dev-telemetry  section 4
   scripts/install-collector  installs the collector, when the user runs it
+  CHANGELOG.md           release notes
+  LICENSE                MIT
   tests/run              tests for the script, in temporary repos with made-up hook input
   tests/capture          saves what real hooks receive, in a temporary repo
   config/
@@ -373,8 +375,9 @@ script and the real collector worked, with made-up hook input and records. Still
 - **What subagents write:** in one test, `MessageDisplay` didn't run for a subagent. Its tool
   calls are recorded under the prompt that started it.
 - **The import script** (section 7) isn't written.
-- **The rest of the plugin:** the marketplace install, updating an installed plugin, and a real
-  session on Linux.
+- **The rest of the plugin:** an install from GitHub, and a real session on Linux. Installing,
+  updating, and uninstalling worked from a local copy of the marketplace, in a temporary config
+  folder.
 
 ---
 

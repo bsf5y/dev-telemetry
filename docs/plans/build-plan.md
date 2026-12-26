@@ -41,7 +41,7 @@ Each phase ends in something that works. Phases 1 to 4 follow the rollout in `SP
 | 2. Real sessions | Every hook record is confirmed against real input | 1 | Install `otelcol-contrib`, with `scripts/install-collector`; take part in interactive sessions |
 | 3. Setup skill | `/dev-telemetry:setup` works, and this repo records its own build | 1, 2 | Run the skill |
 | 4. Two repos and Linux | Repos stay apart, and the script and collector work on Linux | 3 | - |
-| 5. Publishing | Someone else installs it from the README alone | 4 | Decisions in section 8, and a tester |
+| 5. Publishing | The user installs it from the README alone | 4 | Approve publishing, then follow the README |
 | 6. Import | Missed sessions are added from transcripts | 5 | - |
 
 ---
@@ -200,12 +200,15 @@ beyond a comment for `shellcheck`. Notes:
 
 ## 7. Phases 5 and 6: publishing and import
 
-**Phase 5** starts once the decisions in section 8 are made:
+**Phase 5** is prepared but not finished. The license, release notes, and README are written, and
+step 2 passed on December 26, 2026, from a local copy of the marketplace in a temporary Claude
+Code config folder, so the user's settings weren't touched. **Still to do:** publish, then step 3.
 
 1. Rewrite the README around the real install steps, and add release notes.
 2. Test the marketplace install, an update, and an uninstall. **This changes the user's own Claude
    Code settings,** so ask first. Earlier phases use `--plugin-dir`, which doesn't.
-3. Have someone else follow the README without help. That completes rollout step 4.
+3. The user follows the README, without help, in another repo. They are the only user for now, so
+   nobody new to the project has tried it. That completes rollout step 4.
 
 **Phase 6** is the import script, following `ARCHITECTURE.md` section 7. Decide the format of
 `imported.jsonl` first. Test it on a session that was fully recorded, one that was partly
@@ -219,11 +222,13 @@ early sessions are worth keeping.
 
 ## 8. Decisions for the user
 
-| Decision | Recommendation | Needed by |
-|---|---|---|
-| Where is the plugin published, and is it public? This repo has no remote yet | None | Phase 5 |
-| Which license? | None | Phase 5 |
-| Who tries the install? | Someone who hasn't seen these documents | Phase 5 |
+All made on December 26, 2026:
+
+| Decision | Answer |
+|---|---|
+| Where is the plugin published, and is it public? | A public GitHub repo, `bsf5y/dev-telemetry` |
+| Which license? | MIT |
+| Who tries the install? | The user, who is the only one for now |
 
 ---
 

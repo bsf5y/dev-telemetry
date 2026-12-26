@@ -14,8 +14,7 @@ was missed.
 1. Install the plugin, from the repo:
 
    ```bash
-   claude plugin marketplace add <owner>/dev-telemetry
-   claude plugin install dev-telemetry@dev-telemetry --scope local
+   claude plugin install dev-telemetry --marketplace bsf5y/dev-telemetry --scope local
    ```
 
    `local` turns it on for you in this repo only. Use `project` to offer it to every contributor
@@ -46,10 +45,17 @@ here instead of to your usual place. Other sessions aren't affected. If you set
 `OTEL_RESOURCE_ATTRIBUTES`, such as for a team label, add your labels to the same variable in
 `.telemetry/export.json`, separated by commas. Setup keeps them.
 
+**To update the plugin,** run these from the repo, then start a new session:
+
+```bash
+claude plugin marketplace update dev-telemetry
+claude plugin update dev-telemetry@dev-telemetry --scope local
+```
+
 **After a plugin update that changes the export settings,** run `/dev-telemetry:setup` again. It
 updates the repo's settings, and keeps its port, ID, and labels. **After one that changes the
 collector's settings,** exit any open sessions, run `.telemetry/bin/dev-telemetry stop`, then
-start a new session. The release notes should say when either is needed.
+start a new session. The [release notes](CHANGELOG.md) say when either is needed.
 
 **If the plugin warns that another program is using the port,** exit, run
 `.telemetry/bin/dev-telemetry init --new-port`, and start a new session. The ID and labels stay.
@@ -61,7 +67,10 @@ even if the repo offers the plugin.
 
 **To stop recording,** exit any open sessions, run `.telemetry/bin/dev-telemetry stop`, then
 delete `.telemetry/`. That also deletes the records. An open session would start the collector
-again at its next prompt. **`git clean -x` deletes them too,** because it removes ignored files.
+again at its next prompt. To remove the plugin too, run
+`claude plugin uninstall dev-telemetry@dev-telemetry --scope local`.
+
+**`git clean -x` deletes the records too,** because it removes ignored files.
 
 ---
 
