@@ -44,8 +44,9 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/dev-telemetry" check
   - For client or other sensitive work, they should turn it off.
   - Either way, their account details, such as their email address, are recorded.
 
-**Never choose for the user.** If you can't ask, or they don't answer, stop without setting anything
-up, and say that they can run `/dev-telemetry:setup text` or `/dev-telemetry:setup no-text`.
+**Never choose for the user.** If you can't ask, or they don't answer, stop without setting
+anything up, and say that they can run `/dev-telemetry:setup text` or
+`/dev-telemetry:setup no-text`.
 
 ## 3. Set up
 
@@ -67,6 +68,6 @@ Keep it short:
   `.telemetry/bin/dev-telemetry init --no-text` or `init --text` changes it.
 - **Exit, and start a new session with the command that `init` printed.** Show it in full. This
   session's tokens and tool calls aren't recorded. Every session has to be started this way.
-- After the first prompt in the new session, `ls -l .telemetry` should show that `events.jsonl` and
-  `context.jsonl` aren't empty.
+- After the first prompt in the new session, `ls -l .telemetry` should show that `events.jsonl`
+  and `context.jsonl` aren't empty.
 - There is nothing to commit, because `.telemetry/` ignores itself.
