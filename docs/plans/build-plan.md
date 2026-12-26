@@ -213,13 +213,18 @@ GitHub, and an install by someone new to the project.
 3. The user follows the README, without help, in another repo. They are the only user for now, so
    nobody new to the project has tried it. That completes rollout step 4.
 
-**Phase 6** is the import script, following `ARCHITECTURE.md` section 7. Decide the format of
-`imported.jsonl` first. Test it on a session that was fully recorded, one that was partly
-recorded, one that was missed, and one with a comment typed when approving a tool call. **Done
-when** an imported session shows up under its branch, and importing it again adds nothing.
+**Phase 6 was done December 26, 2026,** on macOS, with the tests also run on Debian 13. The user
+approved the format of `imported.jsonl` first. Notes:
 
-It comes last, as in the rollout, but nothing in it depends on phase 5. Move it up if the build's
-early sessions are worth keeping.
+- **An import matched the export** in every request, token count, and tool call, for sessions with
+  parallel and failed calls, a subagent, and a branch switch. Importing again changed nothing.
+- **Questions, plans, rejections, interrupts, prompts sent in the middle of a turn, and comments
+  typed when approving a call** were recovered from the real transcripts of phase 2.
+- **Forks turned out to repeat records.** A forked session copies the earlier requests under a new
+  session ID, and changes their branch. The script leaves the copies out.
+- **This repo's early sessions were imported:** 10 sessions from before or during the setup, with
+  208 requests and 210 tool calls. Each was counted once, and all have a branch and a prompt.
+- **Not covered:** compacted sessions.
 
 ---
 

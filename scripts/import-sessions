@@ -1,0 +1,256 @@
+#!/usr/bin/env bash
+# Adds what the export missed to .telemetry/imported.jsonl, from the transcripts Claude Code keeps
+# on this machine. "dev-telemetry import" runs it, and passes the first three arguments.
+# shellcheck disable=SC2015   # in A && B || C, C is meant to run if either one fails
+#   import-sessions STORE COMMON TEXT                 list the sessions with something missing
+#   import-sessions STORE COMMON TEXT --all           import them all
+#   import-sessions STORE COMMON TEXT SESSION...      import some, by ID or the start of one
+umask 077
+store=$1; common=$2; text=$3; shift 3
+say() { echo "dev-telemetry: $1" >&2; }
+projects="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects"
+imported="$store/imported.jsonl"
+work=$(mktemp -d "$store/.import.XXXXXX") || { say "couldn't write to $store"; exit 0; }
+trap 'rm -rf "${work:?}"' EXIT
+[[ $# -gt 0 || -e "$imported" ]] || imported="$work/imported"   # listing doesn't create the file
+touch "$imported" "$work/found"
+
+# What was recorded live. Lines that can't be read are skipped.
+jq -nR '[inputs | fromjson? | objects | {ts, session_id, prompt_id, branch, commit,
+  text: (.prompt != null)}] | group_by(.session_id)
+  | map({key: (.[0].session_id | tostring), value: sort_by(.ts)}) | from_entries' \
+  "$store/context.jsonl" > "$work/context" &&
+jq -nR 'reduce (inputs | fromjson? | .resourceLogs[]?.scopeLogs[]?.logRecords[]?
+    | [.attributes[]? | {key, value: .value.stringValue}] | from_entries) as $e ({};
+  (if $e["session.id"] then .sessions[$e["session.id"]] = true else . end)
+  | if $e["event.name"] == "api_request" and $e.request_id then .requests[$e.request_id] = true
+    elif $e.tool_use_id and ($e["event.name"] == "tool_result"
+      or ($e["event.name"] == "tool_decision" and $e.decision == "reject"))
+    then .tools[$e.tool_use_id] = true else . end)' "$store/events.jsonl" > "$work/exported" ||
+  { say "couldn't read the records in $store"; exit 0; }
+
+# --- find this repo's transcripts --------------------------------------------------------------
+
+roots=()
+while IFS= read -r root; do roots+=("$root"); done \
+  < <(git --git-dir="$common" worktree list --porcelain | sed -n 's/^worktree //p')
+[[ " ${roots[*]} " == *" ${store%/.telemetry} "* ]] || roots+=("${store%/.telemetry}")
+
+ours() {   # ours FILE: did this session start in this repo or one of its worktrees?
+  local cwd root; cwd=$(jq -nRr 'first(inputs | fromjson? | .cwd? // empty)' "$1")
+  [[ -n "$cwd" ]] || return 1
+  if [[ -d "$cwd" ]]; then
+    [[ "$(git -C "$cwd" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" \
+      == "$common" ]]; return
+  fi
+  for root in "${roots[@]}"; do [[ "$cwd/" != "$root/"* ]] || return 0; done
+  return 1
+}
+# Claude Code names a project's folder after its path, and shortens long names.
+for root in "${roots[@]}"; do
+  name=${root//[^a-zA-Z0-9]/-}; name=${name:0:200}
+  for file in "$projects/$name"/*.jsonl "$projects/$name"-*/*.jsonl; do
+    [[ -f "$file" ]] && ours "$file" && echo "$file"
+  done
+done > "$work/found"
+# The hooks also know sessions from worktrees that are gone now.
+while IFS= read -r id; do
+  for file in "$projects"/*/"$id.jsonl"; do [[ ! -f "$file" ]] || echo "$file"; done
+done < <(jq -r 'keys[] | select(test("^[A-Za-z0-9_-]+$"))' "$work/context") >> "$work/found"
+sort -u -o "$work/found" "$work/found"
+
+# --- turn one session's transcript into records ------------------------------------------------
+
+# shellcheck disable=SC2016   # these are jq's variables
+convert='
+def result: if type == "array" then map(.text? // empty) | join("\n") else tostring end;
+def blocks: .message.content | if type == "array" then .[] | objects else empty end;
+def typed: .message.content
+  | if type == "array" then map(select(.type? == "text").text) | join("\n") else . end;
+def options: {question, options: [.options[]?.label]};
+
+($context[0][$session] // []) as $live
+| ($live | map(.ts)) as $times
+# The last hook record at or before a time.
+| def at($t): ($times | bsearch($t)) as $i | (if $i >= 0 then $i else -$i - 2 end) as $j
+    | if $j >= 0 then $live[$j] else null end;
+  def base($event): at(.timestamp) as $hook | (.cwd // "") as $cwd
+    | {v: 1, ts: .timestamp, session_id: $session, prompt_id: .prompt_id, event: $event,
+       # In another repo, the transcript has the branch of that one.
+       branch: (if .gitBranch and any($roots[]; . as $r | "\($cwd)/" | startswith("\($r)/"))
+         then (if .gitBranch == "HEAD" then "" else .gitBranch end) else $hook.branch end),
+       commit: $hook.commit, agent_id};
+
+# If a fork outlived the session it copied, that one may have been imported already.
+($imported | map(select(.session_id != $session))) as $others
+| ($others | map({key: (.request_id // empty), value: true}) | from_entries) as $other_requests
+| ($others | map({key: (.tool_use_id // empty), value: true}) | from_entries) as $other_tools
+
+# Only user lines have a prompt ID, so carry it on to the lines after them.
+| [foreach (inputs | fromjson? | objects
+     | select(.timestamp and ($copied[0][.uuid // ""] | not) and (.type == "assistant"
+         or .type == "user" or .attachment.type? == "queued_command"))) as $line
+     (null; if $line.type == "user" then $line.promptId // . else . end;
+      $line + {prompt_id: ., agent_id: $line.agentId})] as $lines
+| [$lines[] | select(.type == "assistant" and .message.model != "<synthetic>")] as $answers
+| if ($answers | length) > 0 and all($answers[]; .requestId == null) then "no IDs" | halt_error(3)
+  else . end
+
+# A request has one line for each block of its content, and each line repeats its tokens.
+| (reduce ($answers[] | select(.message.usage)
+     | select(.requestId or ($exported[0].sessions[$session] | not))) as $a ({};
+     .[$a.requestId // $a.message.id] = $a)) as $requests
+| (reduce ($answers[] | . as $a | blocks | select(.type == "tool_use")
+     | {id, name, request_id: $a.requestId}) as $t ({}; .[$t.id] = $t)) as $calls
+| (reduce ($lines[] | select(.type == "user") | . as $l | blocks | select(.type == "tool_result")
+     | {id: .tool_use_id, line: $l, result: .}) as $r ({}; .[$r.id] //= $r)) as $results
+| ($times[0] // "~") as $began   # "~" sorts after every time
+
+| [ ($requests | to_entries[] | .key as $id | .value
+      | select(($exported[0].requests[$id] or $other_requests[$id]) | not)
+      | base("api_request") + {request_id: $id, model: .message.model}
+        + (.message.usage | {input_tokens, output_tokens,
+             cache_read_tokens: .cache_read_input_tokens,
+             cache_creation_tokens: .cache_creation_input_tokens})),
+
+    ($results[] | .id as $id | .result as $result
+      | select(($exported[0].tools[$id] or $other_tools[$id]) | not)
+      | .line | (.permissionDecision.decision // null) as $decision
+      | (($result.content | result | startswith($rejected)) or $decision == "reject") as $refused
+      | base(if $refused then "tool_decision" else "tool_result" end)
+        + {request_id: $calls[$id].request_id, tool_use_id: $id, tool_name: $calls[$id].name}
+        + if $refused then {decision: "reject"}
+          else {success: ($result.is_error != true), decision: $decision} end),
+
+    # What the hooks would have recorded, from before they did. They leave out subagents.
+    ($lines[] | select(.isSidechain != true and .timestamp < $began)
+      | if .type == "user" and .promptSource then
+          select($text) | base("UserPromptSubmit") + {prompt: typed}
+        elif .type == "attachment" then
+          select($text) | base("UserPromptSubmit")
+            + {prompt: (.attachment.prompt | if type == "string" then . else result end)}
+        elif .type == "user" then
+          . as $l | blocks
+          | if .type == "text" and (.text | startswith("[Request interrupted by user")) then
+              (.text | test("for tool use")) as $denied | $l | base("Interrupt")
+                + {interrupt: {source: "user", via: null,
+                     reason: (if $denied then "permission_denied" else "stop" end)}}
+            elif .type == "tool_result" and $text then
+              .tool_use_id as $id | (.content | result) as $said | $calls[$id].name as $tool
+              | $l
+              | if $tool == "AskUserQuestion" and (.toolUseResult.answers? // null) != null then
+                  .toolUseResult as $r | base("PostToolUse")
+                    + {answers: [$r.questions[]? | options + {answer: $r.answers[.question]}]}
+                # Without a comment, a rejection has only the wording of Claude Code.
+                elif .toolUseResult == "User rejected tool use" then empty
+                elif $tool == "ExitPlanMode" or ($said | startswith($rejected)) then
+                  base("PostToolBatch")
+                    + {feedback: [{tool: $tool, tool_use_id: $id, text: $said}]}
+                else empty end
+            else empty end
+        else empty end),
+
+    ($answers[] | select($text and .isSidechain != true and .timestamp < $began)
+      | . as $l | blocks
+      | if .type == "tool_use" and .name == "AskUserQuestion" then
+          [.input.questions[]? | options] as $q | $l | base("PreToolUse") + {questions: $q}
+        elif .type == "tool_use" and .name == "ExitPlanMode" and .input.plan then
+          .input.plan as $plan | $l | base("PermissionRequest") + {plan: $plan}
+        else empty end),
+
+    # Each text block is one piece of its message.
+    ([$answers[] | select($text and .isSidechain != true and .timestamp < $began)
+      | . as $l | blocks | select(.type == "text") | {line: $l, text}]
+      | group_by(.line.message.id)[]
+      | (length - 1) as $last
+      | (to_entries[] | .key as $i | (.value.text) as $t | .value.line | base("MessageDisplay")
+          + {message: {id: .message.id, index: $i, final: ($i == $last), text: $t}}),
+        (map(.text) as $all | .[-1].line
+          | select(.message.stop_reason | . != null and . != "tool_use")
+          | base("Stop") + {reply: ($all | join(""))})),
+
+    # No hook receives these, so take them from any time when text was being recorded.
+    ($lines[] | select($text and .type == "user" and .isSidechain != true
+        and .permissionDecision.decision? == "accept"
+        and (.permissionDecision.source? // "" | startswith("user"))) | . as $l
+      | select($l.timestamp < $began or any($live[]; .prompt_id == $l.prompt_id and .text))
+      | ([blocks | select(.type == "text").text] | join("\n")) as $comment
+      | select($comment != "")
+      | ([blocks | select(.type == "tool_result").tool_use_id][0]) as $id
+      | base("ApprovalComment")
+        + {approval_comment: {tool: $calls[$id].name, tool_use_id: $id, text: $comment}})
+  ] | sort_by(.ts)[]'
+
+roots_json=$(printf '%s\n' "${roots[@]}" | jq -R . | jq -sc .)
+read_session() {   # read_session ID: write its missing records to $work/new
+  local file parent files=(); while IFS= read -r file; do
+    files+=("$file")
+    [[ ! -d "${file%.jsonl}/subagents" ]] || while IFS= read -r file; do files+=("$file"); done \
+      < <(find "${file%.jsonl}/subagents" -name '*.jsonl' | sort)
+  done < <(grep "/$1\.jsonl$" "$work/found")
+  [[ -z "$(find "${files[@]}" -mmin -5)" ]] || return 2
+  # A fork starts with a copy of another session, with new prompt IDs and the wrong branch. Leave
+  # out the lines that the other session still has.
+  while IFS= read -r parent; do
+    for file in "$projects"/*/"$parent.jsonl"; do [[ ! -f "$file" ]] || cat "$file"; done
+  done < <(jq -rR 'fromjson? | select(.type? == "derived-from") | .sessions[]?
+      | select(.via == "fork").id | select(test("^[A-Za-z0-9_-]+$"))' "${files[@]}") |
+    jq -nR 'reduce (inputs | fromjson? | .uuid? // empty) as $id ({}; .[$id] = true)' \
+      > "$work/copied"
+  for file in "${files[@]}"; do cat "$file"; echo; done |
+    jq -nRc --arg session "$1" --argjson text "$text" --argjson roots "$roots_json" \
+      --arg rejected "The user doesn't want to proceed with this tool use" \
+      --slurpfile context "$work/context" --slurpfile exported "$work/exported" \
+      --slurpfile imported "$imported" --slurpfile copied "$work/copied" "$convert" \
+      > "$work/new" 2> "$work/error"
+}
+# shellcheck disable=SC2016
+summary='(map(select(.event == "api_request")) | length) as $r
+  | (map(select(.tool_use_id)) | length) as $t
+  | "\(.[0].ts[:10])  \(.[0].session_id)  \([.[].branch | select(. != null and . != "")] | unique
+      | join(", "))  \($r) requests, \($t) tool calls, \(length - $r - $t) other"'
+
+# --- list or import ----------------------------------------------------------------------------
+
+sed 's|.*/||; s|\.jsonl$||' "$work/found" | sort -u > "$work/ids"
+list=true
+if [[ "${1:-}" == --all ]]; then list=false
+elif [[ $# -gt 0 ]]; then
+  list=false; : > "$work/chosen"
+  for want in "$@"; do
+    [[ "$want" =~ ^[A-Za-z0-9_-]+$ ]] && grep "^$want" "$work/ids" >> "$work/chosen" ||
+      say "no transcript of this repo matches \"$want\""
+  done
+  sort -u "$work/chosen" > "$work/ids"
+fi
+shown=0; busy=0
+while IFS= read -r id; do
+  read_session "$id"; code=$?
+  if [[ $code == 2 ]]; then busy=$((busy + 1)); continue
+  elif [[ $code != 0 ]]; then
+    if grep -q "no IDs" "$work/error"; then
+      say "skipped $id, because its records have no IDs. Claude Code's format may have changed"
+    else say "skipped $id, because its transcript couldn't be read"; fi
+    continue
+  fi
+  # Text that was imported before it was turned off stays, as it does in context.jsonl.
+  jq -c --arg id "$id" --argjson text "$text" 'select(.session_id == $id)
+    | select($text or .event == "api_request" or .tool_use_id or .interrupt | not)' \
+    "$imported" >> "$work/new"
+  jq -c --arg id "$id" 'select(.session_id == $id)' "$imported" > "$work/old"
+  [[ -s "$work/new" ]] && ! cmp -s <(sort "$work/new") <(sort "$work/old") || continue
+  if [[ $list == false ]]; then
+    { jq -c --arg id "$id" 'select(.session_id != $id)' "$imported" && cat "$work/new"; } \
+      > "$work/all" && mv -f "$work/all" "$imported" ||
+      { say "couldn't write $imported"; exit 0; }
+  fi
+  jq -rs "$summary" "$work/new"; shown=$((shown + 1))
+done < "$work/ids"
+
+[[ $busy == 0 ]] ||
+  say "skipped $busy that changed in the last 5 minutes and may still be running"
+if [[ $shown == 0 ]]; then echo "Nothing is missing."
+elif [[ $list == true ]]; then
+  echo "To add these, run \"${0%/*}/dev-telemetry\" import --all, or import with their IDs."
+else echo "Imported $shown into $imported"; fi
+exit 0

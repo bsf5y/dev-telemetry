@@ -351,6 +351,153 @@ test_missing_collector_warns() {
   has warning "$out" "otelcol-contrib isn't installed"
 }
 
+# --- importing -------------------------------------------------------------------------------
+
+transcript() {   # transcript ID [SUBAGENT] <<< LINES: save a made-up transcript, an hour old
+  local f=$box/claude/projects/${repo//[^a-zA-Z0-9]/-}/$1${2:+/subagents/$2}.jsonl
+  mkdir -p "${f%/*}"
+  jq -c --arg cwd "${cwd:-$repo}" --arg id "$1" \
+    '{timestamp: "2026-01-01T00:00:0\(input_line_number % 10).000Z", cwd: $cwd, sessionId: $id,
+      gitBranch: "main"} + .' > "$f"
+  touch -t 202601010000 "$f"
+}
+asked() {   # asked REQUEST BLOCK [MORE]: a line of an answer from Claude
+  local more=${3:-}; [[ -n "$more" ]] || more='{}'
+  jq -nc --arg r "$1" --argjson b "$2" --argjson more "$more" '{type: "assistant", uuid: ($r + $b.type),
+    requestId: $r, message: {id: "m\($r)", model: "x", stop_reason: "tool_use", content: [$b], usage:
+    {input_tokens: 1, output_tokens: 20, cache_read_input_tokens: 300, cache_creation_input_tokens: 4000}}}
+    + $more'
+}
+call() { echo "{\"type\": \"tool_use\", \"id\": \"$1\", \"name\": \"${2:-Bash}\", \"input\": ${3:-null}}"; }
+returned() {   # returned CALL [RESULT] [MORE]: a line with a tool's result
+  local result=${2:-} more=${3:-}; [[ -n "$result" ]] || result='{"content": "OUTPUT"}'
+  [[ -n "$more" ]] || more='{}'
+  jq -nc --arg t "$1" --argjson r "$result" --argjson more "$more" '{type: "user", promptId: "p1",
+    uuid: "u\($t)", message: {content: [{type: "tool_result", tool_use_id: $t} + $r]}} + $more'
+}
+prompted() { jq -nc --arg p "$1" --arg t "$2" '{type: "user", promptId: $p, promptSource: "typed",
+  uuid: "u\($p)", message: {content: $t}}'; }
+exported() {   # exported EVENT KEY ID [MORE]: a line from the collector
+  jq -nc --arg e "$1" --arg k "$2" --arg id "$3" --argjson more "${4:-[]}" '{resourceLogs: [{scopeLogs:
+    [{logRecords: [{attributes: ([["event.name", $e], ["session.id", "s1"], [$k, $id]] + $more
+      | map({key: .[0], value: {stringValue: .[1]}}))}]}]}]}' >> .telemetry/events.jsonl
+}
+imports() { jq -c "$1" .telemetry/imported.jsonl; }
+
+test_import_counts_each_record_once() {
+  dt init >/dev/null
+  { prompted p1 hi; asked r1 '{"type": "text", "text": "a"}'; asked r1 "$(call t1)"; returned t1
+    asked r2 "$(call t2)"; returned t2 '{"content": "x", "is_error": true}'; } | transcript s1
+  { returned none '{}' '{"message": {"content": "go"}}'; asked r3 "$(call t3)" '{"agentId": "a1"}'
+    returned t3 '{}' '{"agentId": "a1"}'; } | transcript s1 agent-a1
+  local list; list=$(dt import); has list "$list" "s1  main  3 requests, 3 tool calls"
+  has "command to use" "$list" "run \"$here/scripts/dev-telemetry\" import --all"
+  [[ ! -e .telemetry/imported.jsonl ]] || fail "listing created a file"
+  dt import --all >/dev/null
+  eq requests "$(imports 'select(.event == "api_request") | [.request_id, .prompt_id, .agent_id,
+    .input_tokens, .output_tokens, .cache_read_tokens, .cache_creation_tokens]' | sort | tr '\n' ' ')" \
+    '["r1","p1",null,1,20,300,4000] ["r2","p1",null,1,20,300,4000] ["r3","p1","a1",1,20,300,4000] '
+  eq calls "$(imports 'select(.event == "tool_result") | [.tool_use_id, .tool_name, .success,
+    .request_id]' | sort | tr '\n' ' ')" \
+    '["t1","Bash",true,"r1"] ["t2","Bash",false,"r2"] ["t3","Bash",true,"r3"] '
+  eq "tool output" "$(grep -c OUTPUT .telemetry/imported.jsonl)" 0
+  cp .telemetry/imported.jsonl before
+  eq again "$(dt import --all)" "Nothing is missing."
+  cmp -s before .telemetry/imported.jsonl || fail "importing again changed the file"
+  eq "left behind" "$(find .telemetry -name '.import*')" ""
+  eq mode "$(mode .telemetry/imported.jsonl)" 600
+}
+test_import_adds_only_what_is_missing() {
+  dt init >/dev/null
+  { prompted p1 hi; asked r1 "$(call t1)"; returned t1; asked r2 "$(call t2)"; returned t2
+    asked r3 "$(call t3)"; returned t3; } | transcript s1
+  exported api_request request_id r1; exported tool_result tool_use_id t1
+  exported tool_decision tool_use_id t2 '[["decision", "reject"]]'
+  exported tool_decision tool_use_id t3 '[["decision", "accept"], ["request_id", "r3"]]'
+  dt import s1 >/dev/null
+  eq records "$(imports '.tool_use_id // .request_id // empty' | sort | tr '\n' ' ')" '"r2" "r3" "t3" '
+}
+test_import_text_from_before_the_hooks() {
+  dt init >/dev/null
+  local ask='{"questions": [{"question": "SECRET q", "options": [{"label": "SECRET a"}]}]}'
+  { prompted p1 "SECRET one"
+    echo '{"type": "user", "promptId": "p1", "isMeta": true, "message": {"content": "INJECTED"}}'
+    asked r1 "$(call t1 AskUserQuestion "$ask")"
+    returned t1 '{}' "$(jq -c '{toolUseResult: (. + {answers: {"SECRET q": "SECRET a"}})}' <<<"$ask")"
+    asked r2 "$(call t2 ExitPlanMode '{"plan": "SECRET plan"}')"
+    returned t2 "{\"content\": \"$rejection\", \"is_error\": true}"
+    returned t3 '{"content": "The user doesn'"'"'t want to proceed with this tool use. STOP"}' \
+      '{"toolUseResult": "User rejected tool use"}'
+    echo '{"type": "user", "promptId": "p1", "message": {"content": [{"type": "text", "text":
+      "[Request interrupted by user for tool use]"}]}}'
+    asked r3 '{"type": "text", "text": "SECRET bye"}' | jq '.message.stop_reason = "end_turn"'
+  } | jq -c . | transcript s1
+  dt import --all >/dev/null
+  eq text "$(imports '.prompt, .questions, .answers, .plan, .reply, .message.text, .interrupt.reason
+    | select(. != null)' | tr '\n' ' ')" '"SECRET one" [{"question":"SECRET q","options":["SECRET a"]}] '\
+'[{"question":"SECRET q","options":["SECRET a"],"answer":"SECRET a"}] "SECRET plan" '\
+'"permission_denied" "SECRET bye" "SECRET bye" '
+  eq feedback "$(imports '.feedback[]? | [.tool, .tool_use_id]')" '["ExitPlanMode","t2"]'
+  eq rejected "$(imports 'select(.decision == "reject") | [.event, .tool_use_id]' | tr '\n' ' ')" \
+    '["tool_decision","t2"] ["tool_decision","t3"] '
+  eq injected "$(grep -c INJECTED .telemetry/imported.jsonl)" 0
+  dt init --no-text >/dev/null; dt import --all >/dev/null
+  has "text imported earlier" "$(imports .prompt)" "SECRET one"
+  rm .telemetry/imported.jsonl; dt import --all >/dev/null
+  eq "with text off" "$(grep -c SECRET .telemetry/imported.jsonl)" 0
+  eq "requests with text off" "$(imports 'select(.event == "api_request")' | wc -l | tr -d ' ')" 3
+}
+test_import_leaves_text_the_hooks_covered() {
+  dt init >/dev/null
+  local ok='{"permissionDecision": {"decision": "accept", "source": "user_temporary"}}'
+  { prompted p1 "SECRET early"; prompted p2 "SECRET late"; asked r1 "$(call t1 Write)"
+    returned t1 '{}' "$ok" | jq -c '.promptId = "p2"
+      | .message.content += [{type: "text", text: "a comment"}]'
+    prompted p3 "SECRET off"; asked r2 "$(call t2 Write)"; returned t2 '{}' "$ok" | jq -c '.promptId = "p3"
+      | .message.content += [{type: "text", text: "SECRET comment"}]'; } | transcript s1
+  # The hooks began at the second prompt, and the text was off at the third.
+  echo '{"ts": "2026-01-01T00:00:01.500Z", "session_id": "s1", "prompt_id": "p2", "prompt": "x",
+    "branch": "b", "commit": "c1"}' | jq -c '., (.ts = "2026-01-01T00:00:04.500Z" | .commit = "c2"
+      | .prompt_id = "p3" | .prompt = null)' > .telemetry/context.jsonl
+  dt import --all >/dev/null
+  eq prompts "$(imports '.prompt // empty')" '"SECRET early"'
+  eq comments "$(imports '.approval_comment // empty')" \
+    '{"tool":"Write","tool_use_id":"t1","text":"a comment"}'
+  eq commits "$(imports 'select(.event == "api_request") | [.branch, .commit]' | tr '\n' ' ')" \
+    '["main","c1"] ["main","c2"] '
+}
+test_import_leaves_out_what_a_fork_copied() {
+  dt init >/dev/null
+  { prompted p1 "one"; asked r1 "$(call t1)"; returned t1; } | transcript s1
+  { echo '{"type": "derived-from", "sessions": [{"type": "claude_code_session", "id": "s1", "via": "fork"}]}'
+    prompted p1 "one" | jq -c '.promptId = "p9"'; asked r1 "$(call t1)"; returned t1
+    prompted p2 "two"; asked r2 "$(call t2)"; returned t2; } | transcript s2
+  dt import s2 >/dev/null
+  eq "from the fork" "$(imports '.prompt // .tool_use_id // .request_id' | tr '\n' ' ')" '"two" "r2" "t2" '
+  dt import --all >/dev/null
+  eq requests "$(imports 'select(.event == "api_request") | [.session_id, .request_id]' | sort | tr '\n' ' ')" \
+    '["s1","r1"] ["s2","r2"] '
+}
+test_import_only_finished_sessions_of_this_repo() {
+  dt init >/dev/null; new_repo "$repo-2"; new_repo "$repo/nested"
+  { prompted p1 a; asked r1 "$(call t1)"; } | cwd=$repo-2 transcript other
+  { prompted p1 a; asked r2 "$(call t2)"; } | cwd=$repo/nested transcript nested
+  { prompted p1 a; asked r3 "$(call t3)"; } | cwd=$repo/.claude/worktrees/gone transcript removed
+  { prompted p1 a; asked r4 "$(call t4)"; } | transcript running
+  touch "$box"/claude/projects/*/running.jsonl
+  { prompted p1 a; asked r5 "$(call t5)"; } | jq -c 'del(.requestId)' | transcript noids
+  local out; out=$(dt import --all 2>&1); eq "exit code" "$?" 0
+  has running "$out" "skipped 1 that changed in the last 5 minutes"
+  has "no IDs" "$out" "skipped noids, because its records have no IDs"
+  eq sessions "$(imports .session_id | sort -u | tr '\n' ' ')" '"removed" '
+  has "no match" "$(dt import nothing 2>&1)" "no transcript of this repo matches \"nothing\""
+}
+test_import_works_from_the_copy() {
+  dt init >/dev/null; { prompted p1 a; asked r1 "$(call t1)"; } | transcript s1
+  (cd "$box" && "$repo/.telemetry/bin/dev-telemetry" import --all >/dev/null)
+  eq requests "$(imports '.request_id // empty')" '"r1"'
+}
+
 # --- writing at the same time ----------------------------------------------------------------
 
 test_records_written_at_once_stay_whole() {
@@ -371,7 +518,7 @@ test_records_written_at_once_stay_whole() {
 
 run_one() {   # run_one NAME: leave the result in the test's folder
   box=$work/$1; repo=$box/repo; mkdir -p "$box/tmp"; new_repo "$repo"
-  if (cd "$repo" && export TMPDIR=$box/tmp && failed=0 && { "$1"; exit "$failed"; }) \
+  if (cd "$repo" && export TMPDIR=$box/tmp CLAUDE_CONFIG_DIR=$box/claude && failed=0 && { "$1"; exit "$failed"; }) \
       > "$box/output" 2>&1; then touch "$box/passed"; fi
 }
 names=$(declare -F | sed -nE "s/^declare -f (test_.*(${1:-}).*)/\1/p")
