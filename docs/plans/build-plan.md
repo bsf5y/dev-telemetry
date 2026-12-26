@@ -204,8 +204,8 @@ beyond a comment for `shellcheck`. Notes:
 [bsf5y/dev-telemetry](https://github.com/bsf5y/dev-telemetry). Installing it from GitHub worked,
 and so did an update and an uninstall from a local copy of the marketplace. These ran in a
 temporary Claude Code config folder, so the user's settings weren't touched. The user then
-installed it in another repo, and confirmed that it records there. **Not covered:** an update from
-GitHub, and an install by someone new to the project.
+installed it in another repo, and confirmed that it records there. An update from GitHub
+worked too, when 0.2.0 was released. **Not covered:** an install by someone new to the project.
 
 1. Rewrite the README around the real install steps, and add release notes.
 2. Test the marketplace install, an update, and an uninstall. **This changes the user's own Claude
@@ -224,6 +224,8 @@ approved the format of `imported.jsonl` first. Notes:
   session ID, and changes their branch. The script leaves the copies out.
 - **This repo's early sessions were imported:** 10 sessions from before or during the setup, with
   208 requests and 210 tool calls. Each was counted once, and all have a branch and a prompt.
+- **The user updated another repo to 0.2.0 from GitHub,** and confirmed that `import` and
+  `import --all` work there.
 - **Not covered:** compacted sessions.
 
 ---
