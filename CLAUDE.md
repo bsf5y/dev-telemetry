@@ -29,6 +29,7 @@ Treat this repo as the whole project until the user says otherwise.
   records. If it disagrees with `SPEC.md`, the spec wins.
 - `.claude-plugin/`, `hooks/`, `config/`, `scripts/`: The plugin itself. `ARCHITECTURE.md`
   section 2 says what each file is for.
+- `skills/setup/SKILL.md`: The instructions Claude follows for `/dev-telemetry:setup`.
 - `tests/run`: The tests for the plugin's script. `tests/capture` saves what real hooks receive.
 - `docs/plans/`: Plans for carrying out the work. `build-plan.md` covers building the plugin.
 
@@ -44,6 +45,10 @@ Run these before committing a change to the plugin:
 - `shellcheck scripts/* tests/*`: must print nothing.
 - `claude plugin validate .`: must pass. It warns that the plugin won't load this `CLAUDE.md`,
   which is expected, so don't use `--strict`.
+
+If this repo is set up, a full `tests/run` is recorded in `.telemetry/`. To record a session here,
+start it with `claude --plugin-dir . --settings .telemetry/export.json`, because the plugin isn't
+installed yet. Don't read the records in `.telemetry/` unless the user asks.
 
 Add a test with every fix, and see it fail first. `PLUGIN=<folder> tests/run` tests another copy
 of the plugin, such as an older commit.

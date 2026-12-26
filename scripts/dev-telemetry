@@ -3,6 +3,7 @@
 #   dev-telemetry init [--no-text|--text]           set up this clone; turn conversation text
 #                                                   off or on
 #   dev-telemetry init --new-port                   pick another port, and keep the ID and labels
+#   dev-telemetry check                             show what setup needs to know; changes nothing
 #   dev-telemetry hook                              called by the plugin's hooks
 #   dev-telemetry record tests|evals key=value...   called by the project's commands
 #   dev-telemetry stop                              stop this repo's collector
@@ -62,6 +63,7 @@ fi
 
 # All worktrees of a repo share the main worktree's folder.
 common=$(git -C "$start" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || {
+  [[ "$cmd" != check ]] || { echo "repo: none"; exit 0; }
   [[ "$cmd" == hook ]] || warn "not in a git repo"; exit 0
 }
 if [[ "$common" == */.git ]]; then root=${common%/.git}
@@ -71,6 +73,16 @@ store="$root/.telemetry"
 [[ "$(git_ rev-parse --path-format=absolute --git-common-dir)" == "$common" ]] || dir=$start
 own="claude --settings \"$store/export.json\""   # how to start a session
 
+if [[ "$cmd" == check ]]; then
+  echo "repo: $root"
+  for program in jq otelcol-contrib; do
+    if command -v "$program" >/dev/null; then echo "$program: found"; else echo "$program: missing"; fi
+  done
+  if [[ ! -e "$store/export.json" ]]; then echo "text: not set"
+  elif [[ -e "$store/no-text" ]]; then echo "text: off"
+  else echo "text: on"; fi
+  exit 0
+fi
 if [[ "$cmd" == init ]]; then
   mkdir -p "$store/bin" && echo '*' > "$store/.gitignore"   # the folder ignores itself
   case "${1:-}" in

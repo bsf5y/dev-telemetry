@@ -22,7 +22,8 @@ was missed.
    through the repo's committed settings.
 2. Run `/dev-telemetry:setup`. It checks for the programs the plugin needs, asks whether to record
    the conversation text, creates `.telemetry/`, and shows the command to start sessions with.
-   There is nothing to commit.
+   There is nothing to commit. To answer in advance, type `/dev-telemetry:setup text` or
+   `/dev-telemetry:setup no-text`.
 3. **Start a new session with that command** (section 2), and check that it shows up before going
    on.
 

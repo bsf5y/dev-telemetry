@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Tests the plugin's script in temporary repos. Never touches a real .telemetry/ folder.
+# Tests the plugin's script in temporary repos. If this repo is set up, a full run is also recorded
+# in its own .telemetry/ folder, with the counts.
 #   tests/run           run every test
 #   tests/run PATTERN   run the tests whose names match PATTERN, such as 'init|record'
 # Several tests run at once, each in its own folder.
@@ -70,6 +71,19 @@ send_text() {
     {\"tool_name\": \"Edit\", \"tool_use_id\": \"t2\", \"tool_response\": \"$rejection\"}]}"
   quiet MessageDisplay '{"message_id": "m1", "index": 2, "final": true, "delta": "SECRET delta"}'
   quiet Stop '{"last_assistant_message": "SECRET reply"}'
+}
+
+# --- check -----------------------------------------------------------------------------------
+
+test_check_reports_without_changing_anything() {
+  local out; out=$(dt check)
+  has repo "$out" "repo: $repo"; has jq "$out" "jq: found"
+  has collector "$out" "otelcol-contrib: found"; has text "$out" "text: not set"
+  [[ ! -e .telemetry ]] || fail ".telemetry was created"
+  dt init --no-text >/dev/null; has "text off" "$(dt check)" "text: off"
+  dt init --text >/dev/null; has "text on" "$(dt check)" "text: on"
+  has "without programs" "$(only=$bare dt check | tr '\n' ' ')" "jq: missing otelcol-contrib: missing"
+  eq "outside a repo" "$(cd "$box" && dt check)" "repo: none"
 }
 
 # --- init ------------------------------------------------------------------------------------
@@ -361,7 +375,8 @@ run_one() {   # run_one NAME: leave the result in the test's folder
       > "$box/output" 2>&1; then touch "$box/passed"; fi
 }
 names=$(declare -F | sed -nE "s/^declare -f (test_.*(${1:-}).*)/\1/p")
-running=0
+now_ms() { jq -n 'now * 1000 | floor'; }
+began=$(now_ms); running=0
 for name in $names; do
   run_one "$name" &
   running=$((running + 1)); [[ $((running % 6)) != 0 ]] || wait
@@ -372,4 +387,10 @@ for name in $names; do
   else broken=$((broken + 1)); echo "FAIL $name"; cat "$work/$name/output"; fi
 done
 echo "passed=$passed failed=$broken"
+# Record full runs of this copy, with the user's own git settings, so that dirty is right.
+dt="$(git -C "$here" rev-parse --path-format=absolute --git-common-dir)/../.telemetry/bin/dev-telemetry"
+if [[ -z "${1:-}${PLUGIN:-}" && -x "$dt" ]]; then
+  (cd "$here" && env -u GIT_CONFIG_GLOBAL -u GIT_CONFIG_NOSYSTEM "$dt" record tests \
+    "passed=$passed" "failed=$broken" skipped=0 "ms=$(($(now_ms) - began))")
+fi
 [[ "$broken" == 0 && "$passed" -gt 0 ]]

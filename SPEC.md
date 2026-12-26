@@ -117,8 +117,8 @@ also receive the final message of each turn, the messages before it, any interru
 and answers from a dialog, and the plans that Claude presents. They also receive the user's
 response to a plan or a rejected call.
 
-**What Claude Code doesn't provide:** a comment typed when approving a tool call reaches no hook
-(`ARCHITECTURE.md` section 9).
+**What Claude Code doesn't provide:** a comment typed when approving a tool call reaches no
+hook. Importing the session adds it (`ARCHITECTURE.md` section 7).
 
 **What is left out:** Claude's thinking, and any text that wasn't shown yet when a turn was
 interrupted. Claude Code also doesn't report an interrupt when it is exiting, or when the user

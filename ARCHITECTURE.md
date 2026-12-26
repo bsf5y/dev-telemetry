@@ -72,7 +72,11 @@ dev-telemetry/
   plugin doesn't download programs by itself. The setup skill reports what is missing. The user
   can run `scripts/install-collector` to install the collector.
 - **Platforms:** macOS and Linux first. Windows would need different scripts.
-- **Setup runs only when the user types it,** not when Claude decides to.
+- **Setup runs only when the user types it,** not when Claude decides to. It asks about the
+  conversation text only if the clone isn't set up yet, and never chooses for the user. If it
+  can't ask, it sets nothing up.
+- **Setup may run only two commands without asking for permission:** the script's `check`, which
+  changes nothing, and `init`.
 - **The script is copied** to `.telemetry/bin/` by setup and when a session starts, because the
   plugin's own path changes with each update. The project's commands and people use the copy. Its
   `init` and `stop` act on the repo it is in, wherever they are run from.
@@ -221,6 +225,10 @@ The project's test and eval commands call `dev-telemetry record` (`DESIGN.md` se
 - **It is the only format.** The script doesn't read test runners' own reports. Each project turns
   its results into these fields.
 - **Eval records hold counts only.** The labeled cases are fixtures.
+- **A sandboxed command in a worktree can't write to `.telemetry/`,** because the sandbox allows
+  only the worktree's own folder. It gets a warning, and the run isn't recorded. Setup doesn't
+  open the folder to the sandbox, because sandboxed commands could then change the script in
+  `.telemetry/bin/`, which people run outside it.
 - **It never fails the caller,** and does nothing in a clone that isn't set up. It warns about an
   argument that isn't `key=value`, and records the rest.
 
@@ -276,6 +284,8 @@ The plugin doesn't read the records. Tools that do need to know the following.
 - **A question is recorded twice if it was answered:** in `questions` when it was asked, and in
   `answers` with the reply. If the user dismissed it, there is no `answers` line, and an
   `Interrupt` line follows with the reason `permission_denied`.
+- **A comment typed when approving a tool call isn't in `context.jsonl`,** because no hook
+  receives it. The import script (section 7) will add it.
 - **Rejecting a tool call without a comment** also gives an `Interrupt` line with the reason
   `permission_denied`, and no `feedback`. The `tool_decision` event in `events.jsonl` names the
   tool.
@@ -302,6 +312,9 @@ also adds conversation text that the hooks missed, within the limits below.
   all of it if the session has no lines there. This recovers the start of the session that ran the
   setup, and never brings back text from a time when recording was turned off. Copy only what the
   hooks would have recorded, and none if `.telemetry/no-text` exists.
+- **Also copy comments typed when approving a tool call,** which no hook receives. They are in the
+  transcript, next to the tool's result. Copy one from any time in the session, but only if
+  `context.jsonl` has the text of its prompt, so that text was being recorded then.
 - **Take the work item from `context.jsonl`,** or from git's reflog if the hooks weren't running.
 - **Check for duplicates by record, not by session,** so that a partly recorded session gets only
   what it is missing. Import a request only if no `api_request` event in `events.jsonl` has its
@@ -356,21 +369,11 @@ the text off all worked. Still to check:
   documented. Check it again with new versions of Claude Code, using `tests/capture`.
 - **What subagents write:** in one test, `MessageDisplay` didn't run for a subagent. Its tool
   calls are recorded under the prompt that started it.
-- **Setup run again after an update:** does it work through the setup skill?
+- **The setup question:** the skill was run with the choice typed after the command, and where it
+  couldn't ask. The dialog itself hasn't been tried.
 - **The import script** (section 7) isn't written.
-- **The rest of the plugin:** the setup skill, the marketplace install, updates, and a real
+- **The rest of the plugin:** the marketplace install, updates, and a real
   session on Linux.
-
-### To decide
-
-- **Comments typed when approving a tool call aren't recorded,** though `SPEC.md` asks for every
-  response. No hook receives them, and the export doesn't count them as prompts. Claude Code's
-  transcript has them, next to the tool's result. The import script could add them, or a hook
-  could read the transcript, which is internal to Claude Code and can change.
-- **A sandboxed command in a worktree can't write to `.telemetry/`,** because the sandbox allows
-  only the worktree's own folder. A test run there gives a warning and isn't recorded. Setup could
-  add the folder to the sandbox's writable paths in `export.json`, but sandboxed commands could
-  then change the script in `.telemetry/bin/`, which people run outside the sandbox.
 
 ---
 

@@ -102,8 +102,9 @@ the script was wrong. Notes:
   be rebuilt from them. None of the text reached the export.
 - **One bug turned up along the way,** now fixed: `stop` and `init`, run by their full path from
   another folder, acted on that folder's repo or did nothing.
-- **Two gaps need a decision** (section 8): comments typed when approving a call, and sandboxed
-  commands in a worktree.
+- **Two gaps turned up,** and the user decided how to handle them. Comments typed when approving a
+  call will come from the import script, in phase 6. Sandboxed commands in a worktree stay unable
+  to record, for safety.
 - **An interrupt needed two presses of Esc,** with or without the plugin. Claude Code's Vim keys
   were on, so the first press only left insert mode.
 - **Not covered:** `OTEL_*` settings in a person's own settings file. The rest of what is untested
@@ -145,6 +146,10 @@ overridden. Check that it survives the end of the session and that `stop` ends i
 ---
 
 ## 5. Phase 3: setup skill
+
+**Written and tested December 26, 2026,** on macOS, in throwaway repos: a new clone, one that was
+set up already, one without the collector, and one where nobody could answer the question. **Still
+to do:** the user runs the skill in this repo, and answers its question in the dialog.
 
 1. **Write `skills/setup/SKILL.md`** with `disable-model-invocation: true`, so that only the user
    can start it. It checks for the needed programs, asks about the conversation text with the
@@ -189,8 +194,8 @@ covered by the script's tests, since this repo has no evals.
 
 **Phase 6** is the import script, following `ARCHITECTURE.md` section 7. Decide the format of
 `imported.jsonl` first. Test it on a session that was fully recorded, one that was partly
-recorded, and one that was missed. **Done when** an imported session shows up under its branch,
-and importing it again adds nothing.
+recorded, one that was missed, and one with a comment typed when approving a tool call. **Done
+when** an imported session shows up under its branch, and importing it again adds nothing.
 
 It comes last, as in the rollout, but nothing in it depends on phase 5. Move it up if the build's
 early sessions are worth keeping.
@@ -201,8 +206,6 @@ early sessions are worth keeping.
 
 | Decision | Recommendation | Needed by |
 |---|---|---|
-| How should comments typed when approving a tool call be recorded? No hook receives them | Leave them out for now, and let the import script add them from the transcript | Phase 6 |
-| Should sandboxed commands in a worktree be able to write to `.telemetry/`? | No. They could then change a script that people run outside the sandbox. `DESIGN.md` gives a way around it | Phase 3 |
 | Where is the plugin published, and is it public? This repo has no remote yet | None | Phase 5 |
 | Which license? | None | Phase 5 |
 | Who tries the install? | Someone who hasn't seen these documents | Phase 5 |
