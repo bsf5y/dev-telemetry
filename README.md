@@ -34,8 +34,8 @@ It doesn't record Claude's thinking, other tool input or output, or whole files.
 
 ## How it will work
 
-You will need `git`, `bash`, `jq`, and `otelcol-contrib` (the OpenTelemetry Collector). macOS and
-Linux come first.
+You will need `git`, `bash`, `jq`, and `otelcol-contrib` (the OpenTelemetry Collector, see
+[below](#installing-the-collector)). macOS and Linux come first.
 
 1. Install the plugin and run `/dev-telemetry:setup` in the repo.
 2. Start each session with the command it shows you, `claude --settings .telemetry/export.json`.
@@ -45,6 +45,48 @@ Linux come first.
 
 [DESIGN.md](DESIGN.md) has the full steps, including how to record tests and evals, and how to
 stop recording.
+
+---
+
+## Installing the collector
+
+`otelcol-contrib` is a single program, published by the OpenTelemetry project. Homebrew doesn't
+have it. To install it on macOS or Linux, paste this into a terminal:
+
+```bash
+(
+  set -e
+  version=0.167.0
+  os=$(uname -s | tr '[:upper:]' '[:lower:]')
+  arch=$(uname -m | sed 's/x86_64/amd64/; s/aarch64/arm64/')
+  file="otelcol-contrib_${version}_${os}_${arch}.tar.gz"
+  repo=https://github.com/open-telemetry/opentelemetry-collector-releases
+  cd "$(mktemp -d)"
+  curl -fL -O "$repo/releases/download/v$version/$file" -O "$repo/releases/download/v$version/$file.sha256"
+  echo "$(cat "$file.sha256")  $file" > checksum
+  if command -v sha256sum >/dev/null; then sha256sum -c checksum; else shasum -a 256 -c checksum; fi
+  tar -xzf "$file" otelcol-contrib
+  mkdir -p "$HOME/.local/bin"
+  mv otelcol-contrib "$HOME/.local/bin/"
+  echo "Installed in $HOME/.local/bin"
+)
+```
+
+It downloads the version that Dev Telemetry was tested with, checks it against the published
+checksum, and puts it in `~/.local/bin`, so it doesn't need `sudo`. Then check that your shell
+finds it:
+
+```bash
+otelcol-contrib --version
+```
+
+If it isn't found, add `~/.local/bin` to your `PATH`: put
+`export PATH="$HOME/.local/bin:$PATH"` in `~/.zshrc` or `~/.bashrc`, and open a new terminal.
+
+To update it, change `version` and run the same command. Other versions, and packages for Linux,
+are on the [releases page][releases]. To remove it, delete `~/.local/bin/otelcol-contrib`.
+
+[releases]: https://github.com/open-telemetry/opentelemetry-collector-releases/releases
 
 ---
 
