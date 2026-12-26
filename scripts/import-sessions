@@ -12,6 +12,7 @@ projects="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects"
 imported="$store/imported.jsonl"
 work=$(mktemp -d "$store/.import.XXXXXX") || { say "couldn't write to $store"; exit 0; }
 trap 'rm -rf "${work:?}"' EXIT
+[[ $# -gt 0 || -e "$imported" ]] || imported="$work/imported"   # listing doesn't create the file
 touch "$imported" "$work/found"
 
 # What was recorded live. Lines that can't be read are skipped.
@@ -250,6 +251,6 @@ done < "$work/ids"
   say "skipped $busy that changed in the last 5 minutes and may still be running"
 if [[ $shown == 0 ]]; then echo "Nothing is missing."
 elif [[ $list == true ]]; then
-  echo "To add these, run \"$store/bin/dev-telemetry\" import --all, or import with their IDs."
+  echo "To add these, run \"${0%/*}/dev-telemetry\" import --all, or import with their IDs."
 else echo "Imported $shown into $imported"; fi
 exit 0
