@@ -222,7 +222,9 @@ approved the format of `imported.jsonl` first. Notes:
   typed when approving a call** were recovered from the real transcripts of phase 2.
 - **Forks turned out to repeat records.** A forked session copies the earlier requests under a new
   session ID, and changes their branch. The script leaves the copies out.
-- **Not covered:** compacted sessions, and the user's own. Version 0.2.0 isn't released yet.
+- **This repo's early sessions were imported:** 10 sessions from before or during the setup, with
+  208 requests and 210 tool calls. Each was counted once, and all have a branch and a prompt.
+- **Not covered:** compacted sessions. Version 0.2.0 isn't released yet.
 
 ---
 
