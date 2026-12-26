@@ -355,7 +355,7 @@ How the build meets `SPEC.md` section 4:
 
 Tested on macOS with Claude Code 2.1.358, in interactive and `claude -p` sessions, with the plugin
 loaded by `--plugin-dir` and a real collector. Recording, resuming with `--continue`, and turning
-the text off all worked. Still to check:
+the text off all worked, and so did the setup skill, including its question. Still to check:
 
 - **Two repos at once, and port conflicts:** only the prototype was tested with two repos. Port
   conflicts have only been tested with a stand-in collector, or not at all.
@@ -369,8 +369,6 @@ the text off all worked. Still to check:
   documented. Check it again with new versions of Claude Code, using `tests/capture`.
 - **What subagents write:** in one test, `MessageDisplay` didn't run for a subagent. Its tool
   calls are recorded under the prompt that started it.
-- **The setup question:** the skill was run with the choice typed after the command, and where it
-  couldn't ask. The dialog itself hasn't been tried.
 - **The import script** (section 7) isn't written.
 - **The rest of the plugin:** the marketplace install, updates, and a real
   session on Linux.

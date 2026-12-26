@@ -6,8 +6,8 @@ out what each feature or fix cost, and how it got to its result. Any project can
 plugin keeps all records on your machine.
 
 **Status: being built.** The plugin can't be installed yet. Its script and hooks work in real
-sessions on macOS. The setup skill is written, but not yet used on a real project. The [build
-plan](docs/plans/build-plan.md) lists what is left.
+sessions on macOS, and the setup skill has set up this repo, which now records its own build. The
+[build plan](docs/plans/build-plan.md) lists what is left.
 
 ---
 

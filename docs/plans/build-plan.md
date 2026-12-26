@@ -148,8 +148,10 @@ overridden. Check that it survives the end of the session and that `stop` ends i
 ## 5. Phase 3: setup skill
 
 **Written and tested December 26, 2026,** on macOS, in throwaway repos: a new clone, one that was
-set up already, one without the collector, and one where nobody could answer the question. **Still
-to do:** the user runs the skill in this repo, and answers its question in the dialog.
+set up already, one without the collector, and one where nobody could answer the question. The
+user then ran it in this repo and answered its question in the dialog, and records are being
+written. A full `tests/run` here added one line. **Still to do:** check that the line has the
+right commit and branch.
 
 1. **Write `skills/setup/SKILL.md`** with `disable-model-invocation: true`, so that only the user
    can start it. It checks for the needed programs, asks about the conversation text with the
