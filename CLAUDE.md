@@ -88,7 +88,8 @@ These also apply to every document except `README.md` and this file:
   `git add -A`, and leave out changes that aren't part of the work.
 - **One change per commit:** keep unrelated edits in separate commits. When a change affects more
   than one document, commit them together so they never disagree.
-- **Messages:** use [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/):
+- **Messages:** for every commit except a merge, use
+  [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/):
   `type(scope): description`, such as `docs(spec): clarify the privacy rules`. The scope is
   optional. Use `feat`, `fix`, `docs`, `refactor`, `test`, `build`, `ci`, or `chore`, and mark a
   breaking change with `!` before the colon. Start the description with a lowercase imperative
@@ -96,7 +97,9 @@ These also apply to every document except `README.md` and this file:
 - **Message length:** keep the whole subject line to 80 characters, and wrap the body at 98. Use
   the body to say why when the subject doesn't make that clear.
 - **Merging:** merge a finished branch into `dev` with `git merge --no-ff`, so there is always a
-  merge commit. Use a subject such as `docs: merge the final review fixes`.
+  merge commit.
+- **Merge commit subject:** use Git's default merge message. Let Git write it instead of passing
+  your own with `-m` or `-F`, then add the body below it.
 - **Merge commit body:** review everything the branch changed, so that the merge can be understood
   without reading its commits. Work from the full diff and log against `dev`, not from memory:
   - Start with the branch name, the number of commits, and what kind of files changed.
