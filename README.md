@@ -34,7 +34,7 @@ It doesn't record Claude's thinking, other tool input or output, or whole files.
 
 ## How it will work
 
-You will need `git`, `bash`, `jq`, and `otelcol-contrib` (the OpenTelemetry Collector). macOS and
+You will need `git`, `bash`, `jq`, and [`otelcol-contrib` (the OpenTelemetry Collector)](https://opentelemetry.io/docs/collector/install/binary/macos/). macOS and
 Linux come first.
 
 1. Install the plugin and run `/dev-telemetry:setup` in the repo.
