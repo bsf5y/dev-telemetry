@@ -30,7 +30,7 @@ Treat this repo as the whole project until the user says otherwise.
 - `.claude-plugin/`, `hooks/`, `config/`, `scripts/`: The plugin itself. `ARCHITECTURE.md`
   section 2 says what each file is for.
 - `skills/setup/SKILL.md`: The instructions Claude follows for `/dev-telemetry:setup`.
-- `tests/run`: The tests for the plugin's script. `tests/capture` saves what real hooks receive.
+- `tests/run`: The tests for the plugin's scripts. `tests/capture` saves what real hooks receive.
 - `CHANGELOG.md`: The release notes. Say what to do after updating, such as running setup again.
 - `LICENSE`: The MIT license.
 - `docs/plans/`: Plans for carrying out the work. `build-plan.md` covers building the plugin.
