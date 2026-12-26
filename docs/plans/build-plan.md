@@ -147,11 +147,10 @@ overridden. Check that it survives the end of the session and that `stop` ends i
 
 ## 5. Phase 3: setup skill
 
-**Written and tested December 26, 2026,** on macOS, in throwaway repos: a new clone, one that was
+**Done December 26, 2026,** on macOS. It was tested in throwaway repos: a new clone, one that was
 set up already, one without the collector, and one where nobody could answer the question. The
 user then ran it in this repo and answered its question in the dialog, and records are being
-written. A full `tests/run` here added one line. **Still to do:** check that the line has the
-right commit and branch.
+written. A full `tests/run` here added one line, with the right commit and branch.
 
 1. **Write `skills/setup/SKILL.md`** with `disable-model-invocation: true`, so that only the user
    can start it. It checks for the needed programs, asks about the conversation text with the
@@ -163,7 +162,7 @@ right commit and branch.
 4. **Set up this repo with it,** and make `tests/run` call `dev-telemetry record`. The rest of the
    build then tests the plugin on real work.
 
-Until then, the build's own sessions aren't recorded. Phase 6 can recover them only while their
+The build's sessions before this weren't recorded. Phase 6 can recover them only while their
 transcripts exist, which is **30 days by default**.
 
 **Done when:** a new clone is recording after only the skill and the start command, and each test
