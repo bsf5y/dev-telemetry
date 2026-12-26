@@ -224,6 +224,8 @@ approved the format of `imported.jsonl` first. Notes:
   session ID, and changes their branch. The script leaves the copies out.
 - **This repo's early sessions were imported:** 10 sessions from before or during the setup, with
   208 requests and 210 tool calls. Each was counted once, and all have a branch and a prompt.
+- **The user updated another repo to 0.2.0 from GitHub,** and confirmed that `import` and
+  `import --all` work there.
 - **Not covered:** compacted sessions.
 
 ---

@@ -407,8 +407,8 @@ script and the real collector worked, with made-up hook input and records. Still
 - **Importing** was tested on real transcripts from made-up sessions, with Claude Code 2.1.358.
   Requests, tokens, and tool calls matched the export. A compacted session, and one resumed from
   another worktree, haven't been tried.
-- **A real session on Linux.** On macOS, installing from GitHub worked, including in another of
-  the user's repos, and so did updating from 0.1.0 to 0.2.0, in a temporary config folder.
+- **A real session on Linux.** On macOS, installing from GitHub, updating from 0.1.0 to 0.2.0, and
+  importing all worked in another of the user's repos.
 
 ---
 
