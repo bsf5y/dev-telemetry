@@ -19,11 +19,13 @@ show_notice() {   # the plain version is for when jq is missing
     printf '{"systemMessage":"%s"}\n' "$notice"
 }
 trap show_notice EXIT
+# Empty folders that mark what was shown. They aren't in .telemetry/, because that may be what can't
+# be written.
+marker() { echo "${TMPDIR:-/tmp}/dev-telemetry-$session-$1"; }
 notify_once() {   # notify_once KIND MESSAGE: warn once per session about each kind of problem
   # Claude Code ignores what these two events print, so leave the warning for the next event.
   [[ "$event" != MessageDisplay && "$event" != Interrupt ]] || return 0
-  # The marker isn't in .telemetry/, because that may be what can't be written.
-  local seen="${TMPDIR:-/tmp}/dev-telemetry-$session-$1"
+  local seen; seen=$(marker "$1")
   mkdir "$seen" 2>/dev/null || [[ ! -d "$seen" ]] || return 0
   notify "$2"
 }
@@ -108,34 +110,49 @@ collector() {   # prints the process ID and port of this repo's collector, if it
   [[ "$(ps -p "$pid" -o command= 2>/dev/null)" == *otelcol-contrib* ]] && echo "$pid $port"
 }
 
-start_collector() {
-  local running port="${DEV_TELEMETRY_PORT:-}" own_port id
+port_open() { (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null; }
+
+start_collector() {   # runs when a session starts, and at each prompt in case the collector stopped
+  if [[ "$event" == SessionStart ]]; then rmdir "$(marker collector)" 2>/dev/null
+  # After a warning, leave it until the next session, so that each prompt isn't held up.
+  elif [[ -d "$(marker collector)" ]]; then return; fi
+  local running own_port id port="${DEV_TELEMETRY_PORT:-}"
   own_port=$(setting DEV_TELEMETRY_PORT)
   id=$(setting OTEL_RESOURCE_ATTRIBUTES | tr ',' '\n' | sed -n 's/^dev_telemetry\.repo=//p')
   [[ -n "$own_port" && -n "$id" ]] || {
-    notify "this repo's setup isn't finished. Run /dev-telemetry:setup"; return; }
-  [[ -n "$port" ]] || { notify "tokens and tool calls aren't recorded, because this session \
-wasn't started with this repo's settings. Exit, then run: $own (add --continue to resume)"
+    notify_once collector "this repo's setup isn't finished. Run /dev-telemetry:setup"; return; }
+  [[ -n "$port" ]] || { notify_once collector "tokens and tool calls aren't recorded, because this \
+session wasn't started with this repo's settings. Exit, then run: $own (add --continue to resume)"
     return; }
-  [[ "$port" == "$own_port" ]] || { notify "this session was started with another repo's \
-settings, so its tokens and tool calls may be stored in that repo, not here. Exit, then run: $own"
+  [[ "$port" == "$own_port" ]] || { notify_once collector "this session was started with another \
+repo's settings, so its tokens and tool calls may be stored in that repo, not here. Exit, then \
+run: $own"
     return; }
   if running=$(collector); then
-    [[ "${running#* }" == "$port" ]] || notify "tokens aren't recorded, because this repo's \
-collector uses an old port. Run .telemetry/bin/dev-telemetry stop, then start a new session"
+    [[ "${running#* }" == "$port" ]] || notify_once collector "tokens aren't recorded, because \
+this repo's collector uses an old port. Run .telemetry/bin/dev-telemetry stop, then start a new \
+session"
     return
   fi
-  command -v otelcol-contrib >/dev/null || { notify "otelcol-contrib isn't installed"; return; }
-  if (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; then
-    notify "tokens aren't recorded, because another program is using port $port. Exit, run \
-.telemetry/bin/dev-telemetry init --new-port, then start a new session"
+  command -v otelcol-contrib >/dev/null || {
+    notify_once collector "tokens aren't recorded, because otelcol-contrib isn't installed"
+    return; }
+  if port_open "$port"; then
+    notify_once collector "tokens aren't recorded, because another program is using port $port. \
+Exit, run .telemetry/bin/dev-telemetry init --new-port, then start a new session"
     return
   fi
   cd "$store" || return
+  [[ ! -s collector.log ]] || mv -f collector.log collector.old.log   # it may say why it stopped
   DEV_TELEMETRY_REPO=$id nohup otelcol-contrib \
     --config "$CLAUDE_PLUGIN_ROOT/config/collector.yaml" > collector.log 2>&1 &
-  # If another session started one at the same moment, this one has exited by now.
-  local pid=$!; sleep 1; kill -0 "$pid" 2>/dev/null && echo "$pid $port" > collector.pid
+  local pid=$!; sleep 1
+  if kill -0 "$pid" 2>/dev/null; then echo "$pid $port" > collector.pid
+  # If the port is open, another session started one at the same moment, and this one gave way.
+  elif ! port_open "$port"; then
+    notify_once collector "tokens aren't recorded, because the collector didn't start. \
+$store/collector.log may say why"
+  fi
 }
 
 case "$cmd" in
@@ -180,8 +197,8 @@ case "$cmd" in
       notify_once write "couldn't write a record"
     if [[ "$event" == SessionStart ]]; then
       install_copy "$CLAUDE_PLUGIN_ROOT/scripts/dev-telemetry"
-      start_collector
-    fi ;;
+    fi
+    [[ "$event" != SessionStart && "$event" != UserPromptSubmit ]] || start_collector ;;
   record)
     kind="${1:-}"; shift
     [[ "$kind" == tests || "$kind" == evals ]] || warn "unknown record: $kind"

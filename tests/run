@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Tests the plugin's script in temporary repos. Never touches a real .telemetry/ folder.
 #   tests/run           run every test
-#   tests/run PATTERN   run the tests whose names contain PATTERN
+#   tests/run PATTERN   run the tests whose names match PATTERN, such as 'init|record'
+# Several tests run at once, each in its own folder.
 # Needs only what the plugin needs. The collector is a stand-in, so it doesn't have to be installed.
 # shellcheck disable=SC2329   # the tests are called by name
-here=$(cd "$(dirname "$0")/.." && pwd -P)
+here=$(cd "${PLUGIN:-$(dirname "$0")/..}" && pwd -P)   # PLUGIN: test another copy of the plugin
 work=$(mktemp -d) && work=$(cd "$work" && pwd -P) && [[ -n "$work" ]] || exit 1
 trap 'rm -rf "${work:?}"' EXIT
 
@@ -18,6 +19,8 @@ export GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com
 tools=$work/tools; bare=$work/bare; mkdir "$tools" "$bare"
 cat > "$tools/otelcol-contrib" <<'EOF'
 #!/usr/bin/env bash
+echo start >> starts   # it runs in .telemetry/
+[[ -z "${BROKEN_COLLECTOR:-}" ]] || exit 1
 trap 'kill $!; exit' TERM
 sleep 60 & wait
 EOF
@@ -46,9 +49,13 @@ quiet() { eq "$1 output" "$(hook "$@")" ""; }
 context() { field "$repo/.telemetry/context.jsonl" "$1"; }
 mode() { if [[ "$(uname)" == Darwin ]]; then stat -f %Lp "$1"; else stat -c %a "$1"; fi; }
 
+# Sessions in most tests don't use the repo's settings. Skip the warning about it.
+start_warning_shown() { mkdir -p "$TMPDIR/dev-telemetry-s1-collector"; }
+
 # One event of each kind that holds conversation text. Every piece of text contains SECRET.
 question='{"question": "SECRET q", "options": [{"label": "SECRET a", "description": "d"}]}'
 send_text() {
+  start_warning_shown
   quiet UserPromptSubmit '{"prompt": "SECRET prompt"}'
   quiet PreToolUse "{\"tool_name\": \"AskUserQuestion\", \"tool_input\": {\"questions\": [$question]}}"
   quiet PostToolUse "{\"tool_name\": \"AskUserQuestion\", \"tool_input\": {\"questions\": [$question]},
@@ -273,6 +280,33 @@ test_collector_starts_once_and_stops() {
   has "old port" "$(start)" "uses an old port"
   dt stop; sleep 0.5; ! kill -0 "$pid" 2>/dev/null || fail "still running"
 }
+test_prompt_restarts_a_stopped_collector() {
+  dt init >/dev/null
+  local old new; DEV_TELEMETRY_PORT=$(own_port); export DEV_TELEMETRY_PORT
+  quiet SessionStart; read -r old _ < .telemetry/collector.pid
+  quiet UserPromptSubmit; eq "starts while running" "$(count .telemetry/starts)" 1
+  echo crashed > .telemetry/collector.log; kill "$old"; sleep 0.5
+  quiet Stop; eq "starts after another event" "$(count .telemetry/starts)" 1
+  quiet UserPromptSubmit; read -r new _ < .telemetry/collector.pid
+  if [[ "$new" == "$old" ]] || ! kill -0 "$new"; then fail "it wasn't restarted"; fi
+  eq "log of the one that stopped" "$(cat .telemetry/collector.old.log)" crashed
+  dt stop
+}
+test_prompt_does_not_repeat_the_start_warning() {
+  dt init >/dev/null
+  has "at start" "$(start)" "wasn't started with this repo's settings"
+  quiet UserPromptSubmit
+  has "at the next start" "$(start)" "wasn't started with this repo's settings"
+  [[ ! -e .telemetry/starts ]] || fail "a collector was started"
+}
+test_broken_collector_warns_once() {
+  dt init >/dev/null
+  DEV_TELEMETRY_PORT=$(own_port); export DEV_TELEMETRY_PORT BROKEN_COLLECTOR=1
+  has warning "$(start)" "collector.log"
+  quiet UserPromptSubmit; quiet UserPromptSubmit
+  eq "starts" "$(count .telemetry/starts)" 1
+  has "at the next start" "$(start)" "collector.log"
+}
 test_missing_collector_warns() {
   dt init >/dev/null
   mkdir "$box/bin"; printf '#!/bin/sh\nexec "%s" "$@"\n' "$(type -P jq)" > "$box/bin/jq"
@@ -299,14 +333,21 @@ test_records_written_at_once_stay_whole() {
 
 # --- run them --------------------------------------------------------------------------------
 
+run_one() {   # run_one NAME: leave the result in the test's folder
+  box=$work/$1; repo=$box/repo; mkdir -p "$box/tmp"; new_repo "$repo"
+  if (cd "$repo" && export TMPDIR=$box/tmp && failed=0 && { "$1"; exit "$failed"; }) \
+      > "$box/output" 2>&1; then touch "$box/passed"; fi
+}
+names=$(declare -F | sed -nE "s/^declare -f (test_.*(${1:-}).*)/\1/p")
+running=0
+for name in $names; do
+  run_one "$name" &
+  running=$((running + 1)); [[ $((running % 6)) != 0 ]] || wait
+done; wait
 passed=0; broken=0
-for name in $(declare -F | sed -n "s/^declare -f \(test_.*${1:-}.*\)/\1/p"); do
-  box=$work/$name; repo=$box/repo; mkdir -p "$box/tmp"; new_repo "$repo"
-  if (cd "$repo" && export TMPDIR=$box/tmp && failed=0 && { "$name"; exit "$failed"; }); then
-    passed=$((passed + 1))
-  else
-    broken=$((broken + 1)); echo "FAIL $name"
-  fi
+for name in $names; do
+  if [[ -e $work/$name/passed ]]; then passed=$((passed + 1))
+  else broken=$((broken + 1)); echo "FAIL $name"; cat "$work/$name/output"; fi
 done
 echo "passed=$passed failed=$broken"
 [[ "$broken" == 0 && "$passed" -gt 0 ]]

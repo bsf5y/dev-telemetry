@@ -29,7 +29,7 @@ Treat this repo as the whole project until the user says otherwise.
   records. If it disagrees with `SPEC.md`, the spec wins.
 - `.claude-plugin/`, `hooks/`, `config/`, `scripts/`: The plugin itself. `ARCHITECTURE.md`
   section 2 says what each file is for.
-- `tests/run`: The tests for the plugin's script.
+- `tests/run`: The tests for the plugin's script. `tests/capture` saves what real hooks receive.
 - `docs/plans/`: Plans for carrying out the work. `build-plan.md` covers building the plugin.
 
 Keep each concern in its own file, and point to the others instead of repeating them. `SPEC.md`
@@ -40,12 +40,13 @@ and `ARCHITECTURE.md` each end with their own open questions.
 Run these before committing a change to the plugin:
 
 - `/bin/bash tests/run`: the tests. On macOS this is `bash` 3.2, the oldest version supported. Add
-  part of a test's name to run only the tests that match.
-- `shellcheck scripts/dev-telemetry tests/run`: must print nothing.
+  a pattern to run only the tests whose names match, such as `'init|record'`.
+- `shellcheck scripts/dev-telemetry tests/run tests/capture`: must print nothing.
 - `claude plugin validate .`: must pass. It warns that the plugin won't load this `CLAUDE.md`,
   which is expected, so don't use `--strict`.
 
-Add a test with every fix, and see it fail first.
+Add a test with every fix, and see it fail first. `PLUGIN=<folder> tests/run` tests another copy
+of the plugin, such as an older commit.
 
 ## Keeping the documents current
 

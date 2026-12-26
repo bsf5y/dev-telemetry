@@ -38,7 +38,7 @@ Each phase ends in something that works. Phases 1 to 4 follow the rollout in `SP
 | Phase | Result | Rollout step | Needs the user |
 |---|---|---|---|
 | 1. Files and tests | The plugin's files exist, with the known problems fixed and tests passing | - | Install `shellcheck` |
-| 2. Real sessions | Every hook record is confirmed against real input | 1 | Install `otelcol-contrib`; take part in interactive sessions |
+| 2. Real sessions | Every hook record is confirmed against real input | 1 | Install `otelcol-contrib`, using the steps in `README.md`; take part in interactive sessions |
 | 3. Setup skill | `/dev-telemetry:setup` works, and this repo records its own build | 1, 2 | Run the skill |
 | 4. Two repos and Linux | Repos stay apart, and the script and collector work on Linux | 3 | - |
 | 5. Publishing | Someone else installs it from the README alone | 4 | Decisions in section 8, and a tester |
@@ -52,12 +52,14 @@ Each phase ends in something that works. Phases 1 to 4 follow the rollout in `SP
 
 - **The tests found a fourth problem,** now fixed: a question that hadn't been answered yet was
   also recorded in `answers`, with a null answer.
-- **Records are added in a single `dd` write,** not under a lock. Docker wasn't running, so this
-  still has to be checked on Linux, in phase 4.
+- **Records are added in a single `dd` write,** not under a lock. The tests also pass on Debian
+  13, including the one for long records written at once.
 - **`claude plugin validate` passes, but not with `--strict`.** Its only warning is that a plugin
   doesn't load a `CLAUDE.md` at its root. That file is for working on this repo, so it stays.
-- **Not covered:** the collector is a stand-in in the tests, and all hook input is made up. Phase
-  2 uses the real ones.
+- **Added afterwards:** the hooks restart a stopped collector at each prompt. This, and dropping
+  another project's records, worked with the real collector on macOS and Debian 13.
+- **Not covered:** the tests use a stand-in for the collector and made-up hook input. Phase 2 uses
+  the real ones.
 
 1. **Save each code block as its file,** and replace the block with a pointer in the same commit:
    `config/export.json`, `config/collector.yaml`, `hooks/hooks.json`, and `scripts/dev-telemetry`.
@@ -94,9 +96,9 @@ clean, and `claude plugin validate .` passes.
 ## 4. Phase 2: real sessions
 
 **Capture first, then correct.** Load a small temporary logging plugin with `--plugin-dir` in a
-throwaway repo, and save the raw input of every hook. Use made-up prompts only, because the raw
-input holds content that the plugin must never keep. Then turn the useful cases into test inputs,
-with personal details removed.
+throwaway repo, and save the raw input of every hook. `tests/capture` sets this up. Use made-up
+prompts only, because the raw input holds content that the plugin must never keep. Then turn the
+useful cases into test inputs, with personal details removed.
 
 **Sessions to run,** some of which need a person at the keyboard:
 
@@ -154,9 +156,8 @@ covered by the script's tests, since this repo has no evals.
 - **Two repos at once,** with their own ports, and then forced onto the same port. Neither may
   hold any of the other's records.
 - **Port problems:** another program on the port, `init --new-port`, and an old collector.
-- **Linux, in a container:** run `tests/run`, including its check of long records written at once,
-  and send sample records through the collector. This doesn't cover a real Claude Code session on
-  Linux, so say so in the README unless one is run.
+- **Linux, in a container:** done early, in phase 1. Run it again after later changes. It doesn't
+  cover a real Claude Code session on Linux, so say so in the README unless one is run.
 - **Updates:** change the export and collector settings, then follow the steps in `DESIGN.md`.
 
 **Done when:** rollout step 3 passes, and the Linux run is clean.
@@ -186,7 +187,6 @@ early sessions are worth keeping.
 
 | Decision | Recommendation | Needed by |
 |---|---|---|
-| Should the hooks also restart a stopped collector at each prompt? | Yes. The check is cheap, and without it tokens are lost for the rest of the session. A failed restart should warn only once | Phase 2 |
 | Where is the plugin published, and is it public? This repo has no remote yet | None | Phase 5 |
 | Which license? | None | Phase 5 |
 | Who tries the install? | Someone who hasn't seen these documents | Phase 5 |

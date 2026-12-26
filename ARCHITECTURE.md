@@ -58,6 +58,7 @@ dev-telemetry/
   hooks/hooks.json       section 4
   scripts/dev-telemetry  section 4
   tests/run              tests for the script, in temporary repos with made-up hook input
+  tests/capture          saves what real hooks receive, in a temporary repo
   config/
     export.json          section 3
     collector.yaml       section 3
@@ -68,7 +69,8 @@ dev-telemetry/
 
 - **Programs it needs:** `bash`, `git`, `jq`, and `otelcol-contrib`, from the [OpenTelemetry
   releases](https://github.com/open-telemetry/opentelemetry-collector-releases/releases). The
-  plugin doesn't download programs. The setup skill reports what is missing.
+  plugin doesn't download programs. The setup skill reports what is missing. `README.md` has steps
+  for installing the collector.
 - **Platforms:** macOS and Linux first. Windows would need different scripts.
 - **Setup runs only when the user types it,** not when Claude decides to.
 - **The script is copied** to `.telemetry/bin/` by setup and when a session starts, because the
@@ -118,6 +120,11 @@ The settings are in [config/collector.yaml](config/collector.yaml). The collecto
 - **It keeps running after the session ends,** until `dev-telemetry stop` or a restart of the
   machine. Other sessions in the repo may be using it, and it doesn't block other repos, because
   each has its own port. Stop it after a plugin update that changes this file.
+- **A hook starts it again if it stopped.** This is checked when a session starts and at each
+  prompt, so work between a crash and the next prompt can still lose tokens. The log of the one
+  that stopped is kept in `collector.old.log`. If a start fails, the plugin warns once and doesn't
+  try again until the next session, so that prompts aren't held up.
+- **After `dev-telemetry stop`, an open session starts it again** at its next prompt.
 
 ---
 
@@ -129,7 +136,7 @@ ten events, which are listed in [hooks/hooks.json](hooks/hooks.json).
 - **It never gets in the way.** It always exits with 0, the hooks have short timeouts, and it
   prints only warnings. Anything else a hook printed would be added to Claude's context.
 - **It adds each record in a single write.** Otherwise, long records from hooks that run at the
-  same moment get mixed up. Up to 200 KB was tested on macOS.
+  same moment get mixed up. Up to 200 KB was tested on macOS and Linux.
 - **It warns once per session about each problem** that stops it recording: `jq` is missing, git
   doesn't ignore the folder, or a record can't be written. Empty marker folders in the system's
   temp folder keep track of what was shown.
@@ -331,7 +338,11 @@ How the build meets `SPEC.md` section 4:
 
 The prototype was loaded with `--plugin-dir` and run with `claude -p`. The export settings were
 passed with `--settings`. Records stayed apart when two repos shared a port and when each had its
-own, and a worktree wrote to its main clone's folder. Still to check:
+own, and a worktree wrote to its main clone's folder.
+
+The current files were then run in one short `claude -p` session on macOS. The repo's ID reached
+every exported record, and no conversation text was in the export. Prompts, messages, and final
+replies were recorded as expected. Still to check:
 
 - **Interactive sessions:** are the warnings easy to see?
 - **People who already export telemetry:** do the repo's settings fully replace theirs for the
@@ -356,24 +367,16 @@ own, and a worktree wrote to its main clone's folder. Still to check:
 - **Changes from the final review:** recording a question before it is answered, the once per
   session warnings, `init --new-port`, and ignoring other repos' folders have only been run on
   made-up input. Does `PreToolUse` run for a question that the user then dismisses?
-- **Metric and session ID settings:** `export.json` now sets both, but this hasn't been tried with
-  a real collector. Do they override a person's own settings?
+- **Metric and session ID settings:** both work with a real collector. Do they override a person's
+  own settings?
 - **Sandboxed commands:** can a test command that Claude runs in the sandbox write to
   `.telemetry/`, especially from a worktree?
 - **Setup run again after an update:** `init` now rewrites `.telemetry/export.json`, which was
   added after the prototype. Does it work through the setup skill?
-- **The ID in `.telemetry/export.json`:** the prototype had it in `.claude/settings.local.json`.
-  Does it still reach every exported record?
 - **Resuming with `--continue`:** is a session that was started without the settings recorded in
   full from the point where it is resumed with them?
 - **The import script** (section 7) isn't written.
-- **Writing at the same time on Linux:** do long records stay whole there, as they do on macOS?
 - **The rest of the plugin:** the setup skill, the marketplace install, updates, and Linux.
-
-### To decide
-
-- **A collector that stops during a session:** the hooks start one only when a session starts, so
-  tokens are lost until the next one. Should they also check at each prompt?
 
 ---
 
