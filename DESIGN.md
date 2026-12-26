@@ -116,6 +116,8 @@ does nothing.
 
 - **Run the tests again right after a commit.** Tests that run before it are recorded against the
   previous commit. In a trial build, 20 of 22 test records were like this.
+- **In a worktree, a sandboxed command can't write the record,** and gives a warning. Run the
+  tests from the main clone, or outside the sandbox.
 - **If the run itself writes files to the repo,** check for uncommitted changes before it starts
   and pass `dirty=true` or `dirty=false`. Otherwise its own output makes the record look dirty.
 

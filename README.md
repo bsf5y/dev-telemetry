@@ -5,9 +5,9 @@ prompts, commits, tests, and evals. It only keeps the log. Other tools can use t
 out what each feature or fix cost, and how it got to its result. Any project can adopt it, and the
 plugin keeps all records on your machine.
 
-**Status: being built.** The plugin can't be installed yet. Its main script and hooks were tested
-as a prototype on macOS, with some later additions that haven't been tried in a real session. The
-setup skill isn't written. The [build plan](docs/plans/build-plan.md) lists what is left.
+**Status: being built.** The plugin can't be installed yet. Its script and hooks work in real
+sessions on macOS. The setup skill isn't written. The [build plan](docs/plans/build-plan.md) lists
+what is left.
 
 ---
 

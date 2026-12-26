@@ -95,6 +95,18 @@ clean, and `claude plugin validate .` passes.
 
 ## 4. Phase 2: real sessions
 
+**Done December 26, 2026,** on macOS. Every hook record matched the real input, and no guess in
+the script was wrong, so it didn't have to change. Notes:
+
+- **All 33 pieces of text shown in the main session were recorded,** and all 8 final replies could
+  be rebuilt from them. None of the text reached the export.
+- **Two gaps need a decision** (section 8): comments typed when approving a call, and sandboxed
+  commands in a worktree.
+- **An interrupt needed two presses of Esc,** with or without the plugin. Claude Code's Vim keys
+  were on, so the first press only left insert mode.
+- **Not covered:** `OTEL_*` settings in a person's own settings file. The rest of what is untested
+  is in `ARCHITECTURE.md` section 9.
+
 **Capture first, then correct.** Load a small temporary logging plugin with `--plugin-dir` in a
 throwaway repo, and save the raw input of every hook. `tests/capture` sets this up. Use made-up
 prompts only, because the raw input holds content that the plugin must never keep. Then turn the
@@ -187,6 +199,8 @@ early sessions are worth keeping.
 
 | Decision | Recommendation | Needed by |
 |---|---|---|
+| How should comments typed when approving a tool call be recorded? No hook receives them | Leave them out for now, and let the import script add them from the transcript | Phase 6 |
+| Should sandboxed commands in a worktree be able to write to `.telemetry/`? | No. They could then change a script that people run outside the sandbox. `DESIGN.md` gives a way around it | Phase 3 |
 | Where is the plugin published, and is it public? This repo has no remote yet | None | Phase 5 |
 | Which license? | None | Phase 5 |
 | Who tries the install? | Someone who hasn't seen these documents | Phase 5 |

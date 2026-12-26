@@ -54,6 +54,10 @@ start_warning_shown() { mkdir -p "$TMPDIR/dev-telemetry-s1-collector"; }
 
 # One event of each kind that holds conversation text. Every piece of text contains SECRET.
 question='{"question": "SECRET q", "options": [{"label": "SECRET a", "description": "d"}]}'
+# What Claude Code 2.1.358 sends when the user rejects a call and types a comment.
+rejection="The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was \
+a file edit, the new_string was NOT written to the file). To tell you how to proceed, the user \
+said:\nSECRET no"
 send_text() {
   start_warning_shown
   quiet UserPromptSubmit '{"prompt": "SECRET prompt"}'
@@ -63,8 +67,7 @@ send_text() {
   quiet PermissionRequest '{"tool_name": "ExitPlanMode", "tool_input": {"plan": "SECRET plan"}}'
   quiet PostToolBatch "{\"tool_calls\": [
     {\"tool_name\": \"Read\", \"tool_use_id\": \"t1\", \"tool_response\": \"OUTPUT\"},
-    {\"tool_name\": \"Edit\", \"tool_use_id\": \"t2\", \"tool_response\":
-      [{\"type\": \"text\", \"text\": \"The user doesn't want to proceed with this tool use. SECRET no\"}]}]}"
+    {\"tool_name\": \"Edit\", \"tool_use_id\": \"t2\", \"tool_response\": \"$rejection\"}]}"
   quiet MessageDisplay '{"message_id": "m1", "index": 2, "final": true, "delta": "SECRET delta"}'
   quiet Stop '{"last_assistant_message": "SECRET reply"}'
 }
@@ -138,6 +141,15 @@ test_text_is_recorded() {
     '{"id":"m1","index":2,"final":true,"text":"SECRET delta"}'
   eq reply "$(jq -r '.reply // empty' $f)" "SECRET reply"
   eq "tool output" "$(grep -c OUTPUT $f)" 0
+}
+test_plan_responses_are_recorded() {
+  dt init >/dev/null
+  quiet PostToolBatch "{\"tool_calls\": [{\"tool_name\": \"ExitPlanMode\", \"tool_use_id\": \"t1\",
+    \"tool_response\": \"$rejection\"}]}"
+  has rejected "$(context '.feedback[0].text')" "SECRET no"
+  quiet PostToolBatch '{"tool_calls": [{"tool_name": "ExitPlanMode", "tool_use_id": "t2",
+    "tool_response": "User has approved your plan. You can now start coding."}]}'
+  has approved "$(context '.feedback[0].text')" "User has approved your plan"
 }
 test_text_off_stores_none_of_it() {
   dt init --no-text >/dev/null; send_text

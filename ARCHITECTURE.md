@@ -2,9 +2,8 @@
 
 *How Dev Telemetry is built. What it must do is in [SPEC.md](SPEC.md), and how it is used is in
 [DESIGN.md](DESIGN.md). If this file disagrees with `SPEC.md`, the spec wins. The code here was
-first tested as a prototype plugin on macOS, with Claude Code 2.1.358 and OpenTelemetry Collector
-0.167.0. Section 9 lists what that test didn't cover, including later additions. Reviewed December
-25, 2026.*
+tested on macOS with Claude Code 2.1.358 and OpenTelemetry Collector 0.167.0. Section 9 lists what
+hasn't been tested. Reviewed December 26, 2026.*
 
 ---
 
@@ -260,8 +259,8 @@ The plugin doesn't read the records. Tools that do need to know the following.
 
 - **Not every prompt was typed by the user.** Scheduled tasks, background agents, and messages
   from other sessions are recorded as prompts too.
-- **More than one prompt can share a `prompt_id`.** One sent in the middle of a turn may carry
-  that turn's ID, so add up the turn's work before joining prompts to it.
+- **More than one prompt can share a `prompt_id`.** One sent in the middle of a turn carries that
+  turn's ID, so add up the turn's work before joining prompts to it.
 - **A commit shows up as a change** in `commit` between two `context.jsonl` lines in a session. It
   isn't always a new commit, because pulls, resets, and branch switches also change it. Check it
   against `git log`.
@@ -274,8 +273,11 @@ The plugin doesn't read the records. Tools that do need to know the following.
 - **Claude's final message is recorded twice:** in pieces as `message`, and whole as `reply`. Use
   `reply` for the final message, and `message` for the rest.
 - **A question is recorded twice if it was answered:** in `questions` when it was asked, and in
-  `answers` with the reply. If the same prompt has no `answers` line for it, the user dismissed it
-  or the turn ended first.
+  `answers` with the reply. If the user dismissed it, there is no `answers` line, and an
+  `Interrupt` line follows with the reason `permission_denied`.
+- **Rejecting a tool call without a comment** also gives an `Interrupt` line with the reason
+  `permission_denied`, and no `feedback`. The `tool_decision` event in `events.jsonl` names the
+  tool.
 - **An interrupted turn has an `Interrupt` line and no `Stop` line.** A turn with neither may have
   ended with an API error, an exit, or `Ctrl+Enter`, which Claude Code doesn't report as an
   interrupt.
@@ -337,47 +339,37 @@ How the build meets `SPEC.md` section 4:
 
 ### Not tested yet
 
-The prototype was loaded with `--plugin-dir` and run with `claude -p`. The export settings were
-passed with `--settings`. Records stayed apart when two repos shared a port and when each had its
-own, and a worktree wrote to its main clone's folder.
+Tested on macOS with Claude Code 2.1.358, in interactive and `claude -p` sessions, with the plugin
+loaded by `--plugin-dir` and a real collector. Recording, resuming with `--continue`, and turning
+the text off all worked. Still to check:
 
-The current files were then run in one short `claude -p` session on macOS. The repo's ID reached
-every exported record, and no conversation text was in the export. Prompts, messages, and final
-replies were recorded as expected. Still to check:
-
-- **Interactive sessions:** are the warnings easy to see?
-- **People who already export telemetry:** do the repo's settings fully replace theirs for the
-  session?
+- **Two repos at once, and port conflicts:** only the prototype was tested with two repos. Port
+  conflicts have only been tested with a stand-in collector, or not at all.
+- **People who already export telemetry:** the repo's settings replaced `OTEL_*` variables set in
+  the shell. Do they also replace ones from a person's own settings file?
 - **Desktop app and IDE extensions:** do the hooks work there, and is there any way to pass the
   settings?
-- **Prompts sent in the middle of a turn:** does the hook run for them, and with which
-  `prompt_id`?
-- **Claude's final messages and dialog answers:** these were added after the prototype. The script
-  handled made-up hook input for them, but they haven't been tried in a real session. Does
-  `PostToolUse` receive the answers in `tool_response`, as the script expects?
-- **Plans and feedback:** these were also added after the prototype, and have only been run on
-  made-up hook input. Does `PermissionRequest` run for a plan? Does `PostToolBatch` include
-  rejected calls, with what the user typed? The script finds them by the wording of the result,
-  which isn't documented and could change. Is anything typed when approving a call included?
-- **Messages during a turn, and interrupts:** also added after the prototype, and only run on
-  made-up hook input. Do long messages stay smooth on screen, and are any pieces lost when a
-  session ends? Does `MessageDisplay` also run
-  for subagents?
 - **Plans in the `/plan` sidebar:** Claude Code carries these out without calling `ExitPlanMode`,
   so they aren't recorded. Is there another way to get them?
-- **Changes from the final review:** recording a question before it is answered, the once per
-  session warnings, `init --new-port`, and ignoring other repos' folders have only been run on
-  made-up input. Does `PreToolUse` run for a question that the user then dismisses?
-- **Metric and session ID settings:** both work with a real collector. Do they override a person's
-  own settings?
-- **Sandboxed commands:** can a test command that Claude runs in the sandbox write to
-  `.telemetry/`, especially from a worktree?
-- **Setup run again after an update:** `init` now rewrites `.telemetry/export.json`, which was
-  added after the prototype. Does it work through the setup skill?
-- **Resuming with `--continue`:** is a session that was started without the settings recorded in
-  full from the point where it is resumed with them?
+- **Wording that could change:** a rejected call is found by the start of its result, which isn't
+  documented. Check it again with new versions of Claude Code, using `tests/capture`.
+- **What subagents write:** in one test, `MessageDisplay` didn't run for a subagent. Its tool
+  calls are recorded under the prompt that started it.
+- **Setup run again after an update:** does it work through the setup skill?
 - **The import script** (section 7) isn't written.
-- **The rest of the plugin:** the setup skill, the marketplace install, updates, and Linux.
+- **The rest of the plugin:** the setup skill, the marketplace install, updates, and a real
+  session on Linux.
+
+### To decide
+
+- **Comments typed when approving a tool call aren't recorded,** though `SPEC.md` asks for every
+  response. No hook receives them, and the export doesn't count them as prompts. Claude Code's
+  transcript has them, next to the tool's result. The import script could add them, or a hook
+  could read the transcript, which is internal to Claude Code and can change.
+- **A sandboxed command in a worktree can't write to `.telemetry/`,** because the sandbox allows
+  only the worktree's own folder. A test run there gives a warning and isn't recorded. Setup could
+  add the folder to the sandbox's writable paths in `export.json`, but sandboxed commands could
+  then change the script in `.telemetry/bin/`, which people run outside the sandbox.
 
 ---
 
