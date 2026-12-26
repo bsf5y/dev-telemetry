@@ -27,6 +27,7 @@ Treat this repo as the whole project until the user says otherwise.
 - `DESIGN.md`: How it is used: setting it up and recording work.
 - `ARCHITECTURE.md`: How it is built: the plugin's layout, settings, hooks, collector, and
   records. If it disagrees with `SPEC.md`, the spec wins.
+- `docs/plans/`: Plans for carrying out the work. `build-plan.md` covers building the plugin.
 
 Keep each concern in its own file, and point to the others instead of repeating them. `SPEC.md`
 and `ARCHITECTURE.md` each end with their own open questions.
@@ -42,6 +43,7 @@ or decision that affects them.
 | Setup, commands, warnings, or anything else a user does or sees | `DESIGN.md` |
 | Layout, settings, hooks, scripts, or record formats | `ARCHITECTURE.md` |
 | Status, requirements, basic steps, or the summary of what is recorded | `README.md` |
+| The order of the build, or the progress of a phase | `docs/plans/build-plan.md` |
 | The files, tooling, or status described here | `CLAUDE.md` |
 
 - **Check all of them:** one change often affects several. Search for the old names, behavior, and
