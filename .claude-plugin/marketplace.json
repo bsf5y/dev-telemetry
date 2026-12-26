@@ -1,0 +1,12 @@
+{
+  "name": "dev-telemetry",
+  "description": "Dev Telemetry, a Claude Code plugin that records development work.",
+  "owner": { "name": "Wes Cravens", "email": "wcravens@bsf5y.com" },
+  "plugins": [
+    {
+      "name": "dev-telemetry",
+      "source": "./",
+      "description": "Records the work of building a project: sessions, prompts, commits, tests, and evals."
+    }
+  ]
+}

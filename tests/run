@@ -1,0 +1,396 @@
+#!/usr/bin/env bash
+# Tests the plugin's script in temporary repos. If this repo is set up, a full run is also recorded
+# in its own .telemetry/ folder, with the counts.
+#   tests/run           run every test
+#   tests/run PATTERN   run the tests whose names match PATTERN, such as 'init|record'
+# Several tests run at once, each in its own folder.
+# Needs only what the plugin needs. The collector is a stand-in, so it doesn't have to be installed.
+# shellcheck disable=SC2329   # the tests are called by name
+here=$(cd "${PLUGIN:-$(dirname "$0")/..}" && pwd -P)   # PLUGIN: test another copy of the plugin
+work=$(mktemp -d) && work=$(cd "$work" && pwd -P) && [[ -n "$work" ]] || exit 1
+trap 'rm -rf "${work:?}"' EXIT
+
+# Keep the user's own session, git, and telemetry settings out of the tests.
+unset DEV_TELEMETRY_PORT DEV_TELEMETRY_REPO CLAUDE_PROJECT_DIR GIT_DIR GIT_WORK_TREE
+export CLAUDE_PLUGIN_ROOT=$here GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com
+export GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com
+
+# A stand-in for the collector, and a PATH that a test can leave a program out of.
+tools=$work/tools; bare=$work/bare; mkdir "$tools" "$bare"
+cat > "$tools/otelcol-contrib" <<'EOF'
+#!/usr/bin/env bash
+echo start >> starts   # it runs in .telemetry/
+[[ -z "${BROKEN_COLLECTOR:-}" ]] || exit 1
+trap 'kill $!; exit' TERM
+sleep 60 & wait
+EOF
+for t in bash cat chmod cp dd dirname git mkdir mv od ps sed sleep tr; do
+  printf '#!/bin/sh\nexec "%s" "$@"\n' "$(type -P "$t")" > "$bare/$t"
+done
+chmod +x "$tools"/* "$bare"/*
+
+# --- helpers ---------------------------------------------------------------------------------
+
+fail() { echo "    $1"; failed=1; }
+eq() { [[ "$2" == "$3" ]] || fail "$1: expected [$3], got [$2]"; }   # eq WHAT ACTUAL EXPECTED
+has() { [[ "$2" == *"$3"* ]] || fail "$1: expected [$3] in [$2]"; }
+count() { local n; n=$(wc -l < "$1"); echo $((n)); }
+field() { jq -c "$2" "$1" | tail -n 1; }                              # field FILE FILTER: last line
+dt() { PATH=${only:-$tools:$PATH} "$BASH" "$here/scripts/dev-telemetry" "$@"; }
+new_repo() { git init -q -b main "$1" && git -C "$1" commit -q --allow-empty -m first; }
+hook() {      # hook EVENT [JSON]: send one made-up event, and print what the hook prints
+  local more=${2:-}; [[ -n "$more" ]] || more='{}'
+  jq -nc --arg e "$1" --arg cwd "${cwd:-$repo}" --argjson more "$more" \
+    '{session_id: "s1", prompt_id: "p1", hook_event_name: $e, cwd: $cwd} + $more' |
+    CLAUDE_PROJECT_DIR=${project:-$repo} dt hook 2>/dev/null
+  eq "$1 exit code" "$?" 0
+}
+quiet() { eq "$1 output" "$(hook "$@")" ""; }
+context() { field "$repo/.telemetry/context.jsonl" "$1"; }
+mode() { if [[ "$(uname)" == Darwin ]]; then stat -f %Lp "$1"; else stat -c %a "$1"; fi; }
+
+# Sessions in most tests don't use the repo's settings. Skip the warning about it.
+start_warning_shown() { mkdir -p "$TMPDIR/dev-telemetry-s1-collector"; }
+
+# One event of each kind that holds conversation text. Every piece of text contains SECRET.
+question='{"question": "SECRET q", "options": [{"label": "SECRET a", "description": "d"}]}'
+# What Claude Code 2.1.358 sends when the user rejects a call and types a comment.
+rejection="The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was \
+a file edit, the new_string was NOT written to the file). To tell you how to proceed, the user \
+said:\nSECRET no"
+send_text() {
+  start_warning_shown
+  quiet UserPromptSubmit '{"prompt": "SECRET prompt"}'
+  quiet PreToolUse "{\"tool_name\": \"AskUserQuestion\", \"tool_input\": {\"questions\": [$question]}}"
+  quiet PostToolUse "{\"tool_name\": \"AskUserQuestion\", \"tool_input\": {\"questions\": [$question]},
+    \"tool_response\": {\"answers\": {\"SECRET q\": \"SECRET a\"}}}"
+  quiet PermissionRequest '{"tool_name": "ExitPlanMode", "tool_input": {"plan": "SECRET plan"}}'
+  quiet PostToolBatch "{\"tool_calls\": [
+    {\"tool_name\": \"Read\", \"tool_use_id\": \"t1\", \"tool_response\": \"OUTPUT\"},
+    {\"tool_name\": \"Edit\", \"tool_use_id\": \"t2\", \"tool_response\": \"$rejection\"}]}"
+  quiet MessageDisplay '{"message_id": "m1", "index": 2, "final": true, "delta": "SECRET delta"}'
+  quiet Stop '{"last_assistant_message": "SECRET reply"}'
+}
+
+# --- check -----------------------------------------------------------------------------------
+
+test_check_reports_without_changing_anything() {
+  local out; out=$(dt check)
+  has repo "$out" "repo: $repo"; has jq "$out" "jq: found"
+  has collector "$out" "otelcol-contrib: found"; has text "$out" "text: not set"
+  [[ ! -e .telemetry ]] || fail ".telemetry was created"
+  dt init --no-text >/dev/null; has "text off" "$(dt check)" "text: off"
+  dt init --text >/dev/null; has "text on" "$(dt check)" "text: on"
+  has "without programs" "$(only=$bare dt check | tr '\n' ' ')" "jq: missing otelcol-contrib: missing"
+  eq "outside a repo" "$(cd "$box" && dt check)" "repo: none"
+}
+
+# --- init ------------------------------------------------------------------------------------
+
+test_init_creates_private_ignored_store() {
+  local out; out=$(dt init)
+  has output "$out" "claude --settings \"$repo/.telemetry/export.json\""
+  eq "git status" "$(git status --porcelain)" ""
+  eq "folder mode" "$(mode .telemetry)" 700
+  local f; for f in .telemetry/*.json*; do eq "$f mode" "$(mode "$f")" 600; done
+  eq "leftover placeholders" "$(grep -c '@' .telemetry/export.json)" 0
+  local port; port=$(jq -r .env.DEV_TELEMETRY_PORT .telemetry/export.json)
+  eq endpoint "$(jq -r .env.OTEL_EXPORTER_OTLP_LOGS_ENDPOINT .telemetry/export.json)" \
+    "http://127.0.0.1:$port/v1/logs"
+}
+test_init_installs_the_script() {
+  dt init >/dev/null
+  [[ -x .telemetry/bin/dev-telemetry ]] || { fail "no script in .telemetry/bin"; return; }
+  .telemetry/bin/dev-telemetry init --no-text >/dev/null
+  [[ -e .telemetry/no-text ]] || fail "the copy couldn't turn the text off"
+}
+test_init_again_keeps_port_id_and_labels() {
+  dt init >/dev/null
+  local f=.telemetry/export.json before
+  jq '.env.OTEL_RESOURCE_ATTRIBUTES += ",team=a" | .env.OTEL_LOGS_EXPORTER = "old"' $f > x && mv x $f
+  before=$(jq -c '.env | [.DEV_TELEMETRY_PORT, .OTEL_RESOURCE_ATTRIBUTES]' $f)
+  dt init >/dev/null
+  eq "port and labels" "$(jq -c '.env | [.DEV_TELEMETRY_PORT, .OTEL_RESOURCE_ATTRIBUTES]' $f)" "$before"
+  has labels "$before" ",team=a"
+  eq "updated setting" "$(jq -r .env.OTEL_LOGS_EXPORTER $f)" otlp
+}
+test_copy_acts_on_its_own_repo() {
+  dt init >/dev/null; mkdir -p .telemetry/bin; new_repo "$box/other"
+  local pid; export DEV_TELEMETRY_PORT; DEV_TELEMETRY_PORT=$(own_port)
+  quiet SessionStart; read -r pid _ < .telemetry/collector.pid
+  (cd "$box/other" && "$repo/.telemetry/bin/dev-telemetry" init --no-text >/dev/null)
+  [[ -e .telemetry/no-text && ! -e $box/other/.telemetry ]] || fail "init acted on another repo"
+  (cd "$box" && "$repo/.telemetry/bin/dev-telemetry" stop); sleep 0.5
+  ! kill -0 "$pid" 2>/dev/null || { fail "stop did nothing"; kill "$pid"; }
+  has "nothing to stop" "$(dt stop 2>&1)" "no collector is running"
+}
+test_init_new_port_keeps_the_rest() {
+  dt init >/dev/null
+  local f=.telemetry/export.json script before rest='.env | map_values(sub("127.0.0.1:[0-9]+"; ""))
+    | del(.DEV_TELEMETRY_PORT)'
+  cp "$here/scripts/dev-telemetry" "$box/bare-copy"      # like the copy in .telemetry/bin
+  for script in "$here/scripts/dev-telemetry" "$box/bare-copy"; do
+    jq '.env |= map_values(sub("127.0.0.1:[0-9]+"; "127.0.0.1:1"))
+        | .env.DEV_TELEMETRY_PORT = "1"' $f > x && mv x $f
+    before=$(jq -c "$rest" $f)
+    "$BASH" "$script" init --new-port >/dev/null
+    eq "other settings" "$(jq -c "$rest" $f)" "$before"
+    [[ "$(jq -r .env.DEV_TELEMETRY_PORT $f)" != 1 ]] || fail "the port didn't change"
+    eq "every URL uses the port" "$(jq -c '.env as $e | [$e[] | select(test("127.0.0.1"))
+      | test(":" + $e.DEV_TELEMETRY_PORT + "(/|$)")] | unique' $f)" "[true]"
+  done
+}
+
+# --- hooks -----------------------------------------------------------------------------------
+
+test_hooks_file_lists_the_events() {
+  eq events "$(jq -r '.hooks | keys | join(" ")' "$here/hooks/hooks.json")" \
+    "Interrupt MessageDisplay PermissionRequest PostToolBatch PostToolUse PostToolUseFailure \
+PreToolUse SessionStart Stop UserPromptSubmit"
+}
+test_text_is_recorded() {
+  dt init >/dev/null; send_text
+  local f=.telemetry/context.jsonl
+  eq lines "$(count $f)" 7
+  eq "texts per line" "$(jq -c '[.prompt, .reply, .message, .questions, .answers, .plan, .feedback]
+    | map(select(. != null)) | length' $f | sort -u)" 1
+  eq prompt "$(jq -r '.prompt // empty' $f)" "SECRET prompt"
+  eq questions "$(jq -c '.questions // empty' $f)" '[{"question":"SECRET q","options":["SECRET a"]}]'
+  eq answers "$(jq -c '.answers // empty' $f)" \
+    '[{"question":"SECRET q","options":["SECRET a"],"answer":"SECRET a"}]'
+  eq plan "$(jq -r '.plan // empty' $f)" "SECRET plan"
+  eq feedback "$(jq -c '.feedback // empty | map([.tool, .tool_use_id])' $f)" '[["Edit","t2"]]'
+  eq message "$(jq -c '.message // empty' $f)" \
+    '{"id":"m1","index":2,"final":true,"text":"SECRET delta"}'
+  eq reply "$(jq -r '.reply // empty' $f)" "SECRET reply"
+  eq "tool output" "$(grep -c OUTPUT $f)" 0
+}
+test_plan_responses_are_recorded() {
+  dt init >/dev/null
+  quiet PostToolBatch "{\"tool_calls\": [{\"tool_name\": \"ExitPlanMode\", \"tool_use_id\": \"t1\",
+    \"tool_response\": \"$rejection\"}]}"
+  has rejected "$(context '.feedback[0].text')" "SECRET no"
+  quiet PostToolBatch '{"tool_calls": [{"tool_name": "ExitPlanMode", "tool_use_id": "t2",
+    "tool_response": "User has approved your plan. You can now start coding."}]}'
+  has approved "$(context '.feedback[0].text')" "User has approved your plan"
+}
+test_text_off_stores_none_of_it() {
+  dt init --no-text >/dev/null; send_text
+  eq "files with text" "$(grep -rl SECRET .telemetry)" ""
+  eq events "$(jq -r .event .telemetry/context.jsonl | tr '\n' ' ')" \
+    "UserPromptSubmit PostToolUse Stop "
+  dt init --text >/dev/null; quiet UserPromptSubmit '{"prompt": "SECRET back"}'
+  eq "text on again" "$(context .prompt)" '"SECRET back"'
+}
+test_common_fields() {
+  dt init >/dev/null; git switch -qc feature; quiet Stop
+  eq fields "$(context '[.v, .session_id, .prompt_id, .event, .branch, .commit]')" \
+    "[1,\"s1\",\"p1\",\"Stop\",\"feature\",\"$(git rev-parse HEAD)\"]"
+  local pattern='^"20[0-9]{2}(-[0-9]{2}){2}T[0-9]{2}(:[0-9]{2}){2}\.[0-9]{3}Z"$'
+  [[ "$(context .ts)" =~ $pattern ]] || fail "bad time: $(context .ts)"
+}
+test_interrupt_is_recorded_without_text() {
+  dt init --no-text >/dev/null
+  quiet Interrupt '{"source": "user", "reason": "stop", "via": "esc"}'
+  eq interrupt "$(context .interrupt)" '{"source":"user","reason":"stop","via":"esc"}'
+}
+test_bash_records_the_commit_not_the_command() {
+  dt init >/dev/null
+  quiet PostToolUse '{"tool_name": "Bash", "tool_input": {"command": "HIDDEN"},
+    "tool_response": {"stdout": "HIDDEN"}}'
+  quiet PostToolUseFailure '{"tool_name": "Bash", "tool_input": {"command": "HIDDEN"}, "error": "HIDDEN"}'
+  eq lines "$(count .telemetry/context.jsonl)" 2
+  eq "tool content" "$(grep -c HIDDEN .telemetry/context.jsonl)" 0
+}
+test_events_without_text_are_skipped() {
+  dt init >/dev/null
+  quiet PermissionRequest '{"tool_name": "Bash", "tool_input": {"command": "x"}}'
+  quiet PostToolBatch '{"tool_calls": [{"tool_name": "Bash", "tool_use_id": "t", "tool_response": "x"}]}'
+  eq lines "$(count .telemetry/context.jsonl)" 0
+}
+
+# --- where it records ------------------------------------------------------------------------
+
+test_nothing_without_setup() {
+  quiet SessionStart; send_text; dt record tests passed=1
+  [[ ! -e .telemetry ]] || fail ".telemetry was created"
+}
+test_nothing_if_not_ignored() {
+  dt init >/dev/null; rm .telemetry/.gitignore
+  has warning "$(hook UserPromptSubmit '{"prompt": "x"}' | jq -r .systemMessage)" "isn't git-ignored"
+  quiet UserPromptSubmit '{"prompt": "x"}'
+  has "record warning" "$(dt record tests passed=1 2>&1)" "isn't git-ignored"
+  eq records "$(cat .telemetry/context.jsonl .telemetry/tests.jsonl)" ""
+}
+test_worktree_shares_the_folder() {
+  dt init >/dev/null; git worktree add -q "$box/tree" -b side
+  cwd=$box/tree project=$box/tree quiet Stop
+  eq branch "$(context .branch)" '"side"'
+  (cd "$box/tree" && dt record tests passed=1)
+  eq "test branch" "$(field .telemetry/tests.jsonl .branch)" '"side"'
+  [[ ! -e $box/tree/.telemetry ]] || fail "the worktree has its own folder"
+}
+test_other_repo_is_not_recorded() {
+  dt init >/dev/null; new_repo "$box/other"; git -C "$box/other" switch -qc theirs
+  cwd=$box/other quiet Stop
+  eq branch "$(context .branch)" '"main"'
+}
+
+# --- record ----------------------------------------------------------------------------------
+
+test_record_values() {
+  dt init >/dev/null
+  dt record tests passed=41 failed=-1 rate=0.5 ok=true zip=007 exp=1e3 empty= eq=a=b \
+    long=1234567890123456 model=5 agent=1 agent_version=1.10
+  eq record "$(field .telemetry/tests.jsonl 'del(.v, .ts, .commit, .branch, .dirty)')" \
+    '{"passed":41,"failed":-1,"rate":0.5,"ok":true,"zip":"007","exp":"1e3","empty":"","eq":"a=b",'\
+'"long":"1234567890123456","model":"5","agent":"1","agent_version":"1.10"}'
+  dt record evals agreed=3
+  eq evals "$(field .telemetry/evals.jsonl .agreed)" 3
+}
+test_record_dirty() {
+  dt init >/dev/null
+  dt record tests; eq clean "$(field .telemetry/tests.jsonl .dirty)" false
+  touch new; dt record tests; eq dirty "$(field .telemetry/tests.jsonl .dirty)" true
+  dt record tests dirty=false; eq override "$(field .telemetry/tests.jsonl .dirty)" false
+}
+test_record_warns_about_bad_arguments() {
+  dt init >/dev/null
+  local out; out=$(dt record tests passed=1 bad =x failed=2 2>&1); eq "exit code" "$?" 0
+  has warning "$out" "bad"
+  has warning "$out" "=x"
+  eq record "$(field .telemetry/tests.jsonl '[.passed, .failed]')" "[1,2]"
+  has "unknown kind" "$(dt record other a=1 2>&1)" "unknown record: other"
+}
+
+# --- failures --------------------------------------------------------------------------------
+
+test_missing_jq_warns_once() {
+  dt init >/dev/null
+  local input='{"session_id": "s1", "hook_event_name": "Stop", "cwd": "'$repo'"}' out code second
+  out=$(only=$bare dt hook <<<"$input" 2>/dev/null); code=$?
+  second=$(only=$bare dt hook <<<"$input" 2>/dev/null)
+  eq "exit code" "$code" 0
+  has warning "$(jq -r .systemMessage <<<"$out")" "jq isn't installed"
+  eq "second warning" "$second" ""
+}
+test_unwritable_file_warns_once() {
+  dt init >/dev/null; rm .telemetry/{context,tests}.jsonl; mkdir .telemetry/{context,tests}.jsonl
+  # Claude Code doesn't show what these two print, so the warning has to wait for the next event.
+  quiet MessageDisplay '{"message_id": "m", "index": 0, "final": true, "delta": "x"}'
+  quiet Interrupt '{"source": "user"}'
+  eq warning "$(hook Stop | jq -r .systemMessage)" "dev-telemetry: couldn't write a record"
+  quiet Stop
+  has "record warning" "$(dt record tests a=1 2>&1)" "couldn't write the tests record"
+}
+test_malformed_input() {
+  dt init >/dev/null
+  local out; out=$(CLAUDE_PROJECT_DIR=$repo dt hook <<<'{"session_id": "s1", oops' 2>/dev/null)
+  eq "exit code" "$?" 0
+  has warning "$(jq -r .systemMessage <<<"$out")" "couldn't write a record"
+  eq lines "$(count .telemetry/context.jsonl)" 0
+}
+test_unknown_command_exits_zero() {
+  dt init >/dev/null
+  local out; out=$(dt nonsense 2>&1); eq "exit code" "$?" 0
+  has warning "$out" "unknown command: nonsense"
+}
+
+# --- the collector ---------------------------------------------------------------------------
+
+own_port() { jq -r .env.DEV_TELEMETRY_PORT "$repo/.telemetry/export.json"; }
+start() { hook SessionStart | jq -r .systemMessage; }
+test_start_without_settings_warns() {
+  dt init >/dev/null
+  has warning "$(start)" "claude --settings \"$repo/.telemetry/export.json\""
+  has "other repo" "$(DEV_TELEMETRY_PORT=1 start)" "another repo's settings"
+  [[ ! -e .telemetry/collector.pid ]] || fail "a collector was started"
+}
+test_collector_starts_once_and_stops() {
+  dt init >/dev/null
+  local port pid; port=$(own_port); export DEV_TELEMETRY_PORT=$port
+  quiet SessionStart; read -r pid _ < .telemetry/collector.pid
+  quiet SessionStart; eq pid "$(cat .telemetry/collector.pid)" "$pid $port"
+  dt init --new-port >/dev/null; DEV_TELEMETRY_PORT=$(own_port)
+  has "old port" "$(start)" "uses an old port"
+  dt stop; sleep 0.5; ! kill -0 "$pid" 2>/dev/null || fail "still running"
+}
+test_prompt_restarts_a_stopped_collector() {
+  dt init >/dev/null
+  local old new; DEV_TELEMETRY_PORT=$(own_port); export DEV_TELEMETRY_PORT
+  quiet SessionStart; read -r old _ < .telemetry/collector.pid
+  quiet UserPromptSubmit; eq "starts while running" "$(count .telemetry/starts)" 1
+  echo crashed > .telemetry/collector.log; kill "$old"; sleep 0.5
+  quiet Stop; eq "starts after another event" "$(count .telemetry/starts)" 1
+  quiet UserPromptSubmit; read -r new _ < .telemetry/collector.pid
+  if [[ "$new" == "$old" ]] || ! kill -0 "$new"; then fail "it wasn't restarted"; fi
+  eq "log of the one that stopped" "$(cat .telemetry/collector.old.log)" crashed
+  dt stop
+}
+test_prompt_does_not_repeat_the_start_warning() {
+  dt init >/dev/null
+  has "at start" "$(start)" "wasn't started with this repo's settings"
+  quiet UserPromptSubmit
+  has "at the next start" "$(start)" "wasn't started with this repo's settings"
+  [[ ! -e .telemetry/starts ]] || fail "a collector was started"
+}
+test_broken_collector_warns_once() {
+  dt init >/dev/null
+  DEV_TELEMETRY_PORT=$(own_port); export DEV_TELEMETRY_PORT BROKEN_COLLECTOR=1
+  has warning "$(start)" "collector.log"
+  quiet UserPromptSubmit; quiet UserPromptSubmit
+  eq "starts" "$(count .telemetry/starts)" 1
+  has "at the next start" "$(start)" "collector.log"
+}
+test_missing_collector_warns() {
+  dt init >/dev/null
+  mkdir "$box/bin"; printf '#!/bin/sh\nexec "%s" "$@"\n' "$(type -P jq)" > "$box/bin/jq"
+  chmod +x "$box/bin/jq"
+  local out; out=$(only=$bare:$box/bin DEV_TELEMETRY_PORT=$(own_port) start)
+  has warning "$out" "otelcol-contrib isn't installed"
+}
+
+# --- writing at the same time ----------------------------------------------------------------
+
+test_records_written_at_once_stay_whole() {
+  dt init >/dev/null
+  local size i text f=.telemetry/context.jsonl
+  for size in 1000 20000 200000; do
+    : > $f; text=$(head -c "$size" /dev/zero | tr '\0' x)
+    for i in {1..25}; do
+      printf '{"session_id": "s%d", "hook_event_name": "UserPromptSubmit", "cwd": "%s", "prompt": "%s"}' \
+        "$i" "$repo" "$text" | dt hook >/dev/null 2>&1 &
+    done; wait
+    eq "whole records of $size" "$(jq -R --argjson n "$size" \
+      'fromjson? | select(.prompt | length == $n) | 1' $f | wc -l | tr -d ' ')" 25
+  done
+}
+
+# --- run them --------------------------------------------------------------------------------
+
+run_one() {   # run_one NAME: leave the result in the test's folder
+  box=$work/$1; repo=$box/repo; mkdir -p "$box/tmp"; new_repo "$repo"
+  if (cd "$repo" && export TMPDIR=$box/tmp && failed=0 && { "$1"; exit "$failed"; }) \
+      > "$box/output" 2>&1; then touch "$box/passed"; fi
+}
+names=$(declare -F | sed -nE "s/^declare -f (test_.*(${1:-}).*)/\1/p")
+now_ms() { jq -n 'now * 1000 | floor'; }
+began=$(now_ms); running=0
+for name in $names; do
+  run_one "$name" &
+  running=$((running + 1)); [[ $((running % 6)) != 0 ]] || wait
+done; wait
+passed=0; broken=0
+for name in $names; do
+  if [[ -e $work/$name/passed ]]; then passed=$((passed + 1))
+  else broken=$((broken + 1)); echo "FAIL $name"; cat "$work/$name/output"; fi
+done
+echo "passed=$passed failed=$broken"
+# Record full runs of this copy, with the user's own git settings, so that dirty is right.
+dt="$(git -C "$here" rev-parse --path-format=absolute --git-common-dir)/../.telemetry/bin/dev-telemetry"
+if [[ -z "${1:-}${PLUGIN:-}" && -x "$dt" ]]; then
+  (cd "$here" && env -u GIT_CONFIG_GLOBAL -u GIT_CONFIG_NOSYSTEM "$dt" record tests \
+    "passed=$passed" "failed=$broken" skipped=0 "ms=$(($(now_ms) - began))")
+fi
+[[ "$broken" == 0 && "$passed" -gt 0 ]]

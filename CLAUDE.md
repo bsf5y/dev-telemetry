@@ -4,8 +4,8 @@ This file provides guidance to Claude Code when working in this repository.
 
 Dev Telemetry is a Claude Code plugin that records the work of building software. It only logs:
 viewing, analysis, and reporting belong in other tools. Any project can adopt it, and it works on
-one repo at a time. This repo holds only planning documents so far. There is no code yet, and no
-build, lint, or test tooling.
+one repo at a time. It is published at https://github.com/bsf5y/dev-telemetry, and is being built
+in phases, following `docs/plans/build-plan.md`.
 
 ## Stay inside this repo
 
@@ -27,9 +27,33 @@ Treat this repo as the whole project until the user says otherwise.
 - `DESIGN.md`: How it is used: setting it up and recording work.
 - `ARCHITECTURE.md`: How it is built: the plugin's layout, settings, hooks, collector, and
   records. If it disagrees with `SPEC.md`, the spec wins.
+- `.claude-plugin/`, `hooks/`, `config/`, `scripts/`: The plugin itself. `ARCHITECTURE.md`
+  section 2 says what each file is for.
+- `skills/setup/SKILL.md`: The instructions Claude follows for `/dev-telemetry:setup`.
+- `tests/run`: The tests for the plugin's script. `tests/capture` saves what real hooks receive.
+- `CHANGELOG.md`: The release notes. Say what to do after updating, such as running setup again.
+- `LICENSE`: The MIT license.
+- `docs/plans/`: Plans for carrying out the work. `build-plan.md` covers building the plugin.
 
 Keep each concern in its own file, and point to the others instead of repeating them. `SPEC.md`
 and `ARCHITECTURE.md` each end with their own open questions.
+
+## Checking the code
+
+Run these before committing a change to the plugin:
+
+- `/bin/bash tests/run`: the tests. On macOS this is `bash` 3.2, the oldest version supported. Add
+  a pattern to run only the tests whose names match, such as `'init|record'`.
+- `shellcheck scripts/* tests/*`: must print nothing.
+- `claude plugin validate .`: must pass. It warns that the plugin won't load this `CLAUDE.md`,
+  which is expected, so don't use `--strict`.
+
+If this repo is set up, a full `tests/run` is recorded in `.telemetry/`. To record a session here,
+start it with `claude --plugin-dir . --settings .telemetry/export.json`, so that it uses the
+plugin's working copy. Don't read the records in `.telemetry/` unless the user asks.
+
+Add a test with every fix, and see it fail first. `PLUGIN=<folder> tests/run` tests another copy
+of the plugin, such as an older commit.
 
 ## Keeping the documents current
 
@@ -42,6 +66,8 @@ or decision that affects them.
 | Setup, commands, warnings, or anything else a user does or sees | `DESIGN.md` |
 | Layout, settings, hooks, scripts, or record formats | `ARCHITECTURE.md` |
 | Status, requirements, basic steps, or the summary of what is recorded | `README.md` |
+| The version, or anything a user has to do after updating | `CHANGELOG.md` |
+| The order of the build, or the progress of a phase | `docs/plans/build-plan.md` |
 | The files, tooling, or status described here | `CLAUDE.md` |
 
 - **Check all of them:** one change often affects several. Search for the old names, behavior, and

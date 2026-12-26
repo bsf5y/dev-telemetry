@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Sets up a temporary repo that saves the raw input of every hook the plugin uses, and shows how to
+# start a session there. Use made-up prompts only: raw input holds content the plugin never keeps.
+#   tests/capture
+here=$(cd "$(dirname "$0")/.." && pwd -P)
+work=$(mktemp -d) && work=$(cd "$work" && pwd -P) && [[ -n "$work" ]] || exit 1
+mkdir -p "$work"/{raw,repo,logger/.claude-plugin,logger/hooks}
+echo '{"name": "hook-logger", "version": "0.0.1"}' > "$work/logger/.claude-plugin/plugin.json"
+cat > "$work/logger/save" <<'EOF'
+#!/usr/bin/env bash
+# One file for each call, named by the second it arrived in.
+file=$(mktemp "$1/$(date +%s).XXXXXX") && cat > "$file"
+exit 0
+EOF
+# The same events as the plugin, but for every tool, and never in the background.
+jq --arg save "$work/logger/save" --arg raw "$work/raw" '.hooks |= map_values(
+  [{hooks: [{type: "command", command: "bash", args: [$save, $raw], timeout: 10}]}])' \
+  "$here/hooks/hooks.json" > "$work/logger/hooks/hooks.json"
+cd "$work/repo" && git init -q -b main &&
+  git -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m first
+bash "$here/scripts/dev-telemetry" init >/dev/null
+cat <<EOF
+Start a session with:
+  cd "$work/repo" && claude --settings .telemetry/export.json --plugin-dir "$here" --plugin-dir "$work/logger"
+Raw hook input:  $work/raw
+Plugin records:  $work/repo/.telemetry
+When done:       "$work/repo/.telemetry/bin/dev-telemetry" stop, then delete $work
+EOF

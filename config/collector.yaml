@@ -1,0 +1,29 @@
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 127.0.0.1:${env:DEV_TELEMETRY_PORT}   # this machine only
+
+processors:
+  filter/this-repo:   # drop other projects' records
+    metric_conditions:
+      - resource.attributes["dev_telemetry.repo"] != "${env:DEV_TELEMETRY_REPO}"
+    log_conditions:
+      - resource.attributes["dev_telemetry.repo"] != "${env:DEV_TELEMETRY_REPO}"
+
+exporters:
+  file/metrics: { path: ./metrics.jsonl, append: true }
+  file/logs: { path: ./events.jsonl, append: true }
+
+service:
+  telemetry:
+    metrics: { level: none }
+  pipelines:
+    metrics:
+      receivers: [otlp]
+      processors: [filter/this-repo]
+      exporters: [file/metrics]
+    logs:
+      receivers: [otlp]
+      processors: [filter/this-repo]
+      exporters: [file/logs]

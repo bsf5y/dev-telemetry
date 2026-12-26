@@ -114,8 +114,11 @@ The telemetry export puts the same ID on the requests and tool calls that the pr
 its `tool_decision` events show whether a tool call was accepted or rejected. The hooks can also
 note the branch and commit after each command, which usually ties a commit to its prompt. They
 also receive the final message of each turn, the messages before it, any interrupt, the questions
-and answers from a dialog, and the plans that Claude presents. They should also receive the user's
-response to a plan or a rejected call, but that hasn't been tested (`ARCHITECTURE.md` section 9).
+and answers from a dialog, and the plans that Claude presents. They also receive the user's
+response to a plan or a rejected call.
+
+**What Claude Code doesn't provide:** a comment typed when approving a tool call reaches no
+hook. Importing the session adds it (`ARCHITECTURE.md` section 7).
 
 **What is left out:** Claude's thinking, and any text that wasn't shown yet when a turn was
 interrupted. Claude Code also doesn't report an interrupt when it is exiting, or when the user
@@ -203,7 +206,7 @@ prompts aren't recorded in full.
 | 1. One repo | Session recording, and the switch for conversation text | A session shows up under its branch, with its account details. With the text turned off, none of the text is stored |
 | 2. With the first tests and evals | Test and eval records | Each run adds one line with the right commit and branch |
 | 3. A second repo | Nothing new | Both work at once, and neither has any of the other's records |
-| 4. Another person | A published plugin | Someone else sets it up from the README alone |
+| 4. A published plugin | The public repo, and an install from it | The user sets it up in another repo from the README alone |
 | 5. When missed sessions matter | Importing sessions from Claude Code's transcripts | An imported session shows up under its branch, and importing it again adds nothing |
 
 ---

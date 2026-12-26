@@ -5,9 +5,10 @@ prompts, commits, tests, and evals. It only keeps the log. Other tools can use t
 out what each feature or fix cost, and how it got to its result. Any project can adopt it, and the
 plugin keeps all records on your machine.
 
-**Status: planning.** The plugin can't be installed yet. Its main script and hooks were tested as
-a prototype on macOS, and their code is in [ARCHITECTURE.md](ARCHITECTURE.md), with some later
-additions that haven't been tried in a real session. The setup skill isn't written.
+**Status: early release.** It works in real sessions on macOS. On Linux, the script and collector
+work, but no real Claude Code session has been tried. It can't yet import sessions that it missed.
+The [release notes](CHANGELOG.md) list what each version has, and the [build
+plan](docs/plans/build-plan.md) lists what is left.
 
 ---
 
@@ -32,19 +33,56 @@ It doesn't record Claude's thinking, other tool input or output, or whole files.
 
 ---
 
-## How it will work
+## Getting started
 
-You will need `git`, `bash`, `jq`, and `otelcol-contrib` (the OpenTelemetry Collector). macOS and
-Linux come first.
+You will need `git`, `bash`, `jq`, and `otelcol-contrib` (the OpenTelemetry Collector, see
+[below](#installing-the-collector)), on macOS or Linux, and Claude Code 2.1.335 or later.
 
-1. Install the plugin and run `/dev-telemetry:setup` in the repo.
-2. Start each session with the command it shows you, `claude --settings .telemetry/export.json`.
-   If you forget, the plugin warns you that tokens aren't being recorded.
-3. Work as usual, with one branch per feature or fix.
-4. Point any tool that reads JSON lines at the records in `.telemetry/`.
+1. Install the plugin, from the repo you want to record:
+
+   ```bash
+   claude plugin install dev-telemetry --marketplace bsf5y/dev-telemetry --scope local
+   ```
+
+2. Start `claude` there, and run `/dev-telemetry:setup`. It asks whether to record the
+   conversation text.
+3. Exit, and start each session with the command it shows you, which is `claude --settings` with
+   the path to `.telemetry/export.json`. If you forget, the plugin warns you that tokens aren't
+   being recorded.
+4. After your first prompt, check that `ls -l .telemetry` shows that `events.jsonl` and
+   `context.jsonl` aren't empty.
+5. Work as usual, with one branch per feature or fix.
+6. Point any tool that reads JSON lines at the records in `.telemetry/`.
 
 [DESIGN.md](DESIGN.md) has the full steps, including how to record tests and evals, and how to
 stop recording.
+
+---
+
+## Installing the collector
+
+`otelcol-contrib` is a single program, published by the OpenTelemetry project. Homebrew doesn't
+have it. To install it on macOS or Linux, run
+[scripts/install-collector](scripts/install-collector) from a clone of this repo:
+
+```bash
+git clone https://github.com/bsf5y/dev-telemetry.git
+dev-telemetry/scripts/install-collector
+```
+
+It downloads the version that Dev Telemetry was tested with, checks it against the published
+checksum, and puts it in `~/.local/bin`, so it doesn't need `sudo`. If that folder isn't in your
+`PATH`, it shows the line to add. Then check that your shell finds it:
+
+```bash
+otelcol-contrib --version
+```
+
+To install another version, add its number, such as `scripts/install-collector 0.167.0`. All
+versions, and packages for Linux, are on the [releases page][releases]. To remove it, delete
+`~/.local/bin/otelcol-contrib`.
+
+[releases]: https://github.com/open-telemetry/opentelemetry-collector-releases/releases
 
 ---
 
@@ -55,4 +93,12 @@ stop recording.
 | [docs/telemetry-background.md](docs/telemetry-background.md) | Existing tools, and the gaps they leave |
 | [SPEC.md](SPEC.md) | What the plugin must do, privacy, and the rollout plan |
 | [DESIGN.md](DESIGN.md) | Setting it up and recording work |
-| [ARCHITECTURE.md](ARCHITECTURE.md) | How it is built, the tested code, and what is still untested |
+| [ARCHITECTURE.md](ARCHITECTURE.md) | How it is built, and what is still untested |
+| [docs/plans/build-plan.md](docs/plans/build-plan.md) | The order of the build, and what is left to do |
+| [CHANGELOG.md](CHANGELOG.md) | What changed in each version |
+
+---
+
+## License
+
+[MIT](LICENSE)
