@@ -14,7 +14,7 @@ warn() { echo "dev-telemetry: $1" >&2; exit 0; }
 # A hook may print only one JSON object, so messages for the user are collected and shown at exit.
 notice=""; newline=$'\n'
 notify() { notice+="${notice:+$newline}dev-telemetry: $1"; }
-# shellcheck disable=SC2329   # called by the trap
+# shellcheck disable=SC2317,SC2329   # called by the trap. Older versions report SC2317
 show_notice() {   # the plain version is for when jq is missing
   [[ -z "$notice" ]] || jq -nc --arg m "$notice" '{systemMessage: $m}' 2>/dev/null ||
     printf '{"systemMessage":"%s"}\n' "$notice"
