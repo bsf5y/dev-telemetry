@@ -376,8 +376,8 @@ script and the real collector worked, with made-up hook input and records. Still
   calls are recorded under the prompt that started it.
 - **The import script** (section 7) isn't written.
 - **The rest of the plugin:** an update from GitHub, and a real session on Linux. Installing from
-  GitHub worked, and so did updating and uninstalling from a local copy of the marketplace, all in
-  a temporary config folder.
+  GitHub worked, including in another of the user's repos. Updating and uninstalling worked from a
+  local copy of the marketplace, in a temporary config folder.
 
 ---
 
