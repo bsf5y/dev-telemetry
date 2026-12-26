@@ -51,40 +51,24 @@ stop recording.
 ## Installing the collector
 
 `otelcol-contrib` is a single program, published by the OpenTelemetry project. Homebrew doesn't
-have it. To install it on macOS or Linux, paste this into a terminal:
+have it. To install it on macOS or Linux, run
+[scripts/install-collector](scripts/install-collector) from a clone of this repo:
 
 ```bash
-(
-  set -e
-  version=0.167.0
-  os=$(uname -s | tr '[:upper:]' '[:lower:]')
-  arch=$(uname -m | sed 's/x86_64/amd64/; s/aarch64/arm64/')
-  file="otelcol-contrib_${version}_${os}_${arch}.tar.gz"
-  repo=https://github.com/open-telemetry/opentelemetry-collector-releases
-  cd "$(mktemp -d)"
-  curl -fL -O "$repo/releases/download/v$version/$file" -O "$repo/releases/download/v$version/$file.sha256"
-  echo "$(cat "$file.sha256")  $file" > checksum
-  if command -v sha256sum >/dev/null; then sha256sum -c checksum; else shasum -a 256 -c checksum; fi
-  tar -xzf "$file" otelcol-contrib
-  mkdir -p "$HOME/.local/bin"
-  mv otelcol-contrib "$HOME/.local/bin/"
-  echo "Installed in $HOME/.local/bin"
-)
+scripts/install-collector
 ```
 
 It downloads the version that Dev Telemetry was tested with, checks it against the published
-checksum, and puts it in `~/.local/bin`, so it doesn't need `sudo`. Then check that your shell
-finds it:
+checksum, and puts it in `~/.local/bin`, so it doesn't need `sudo`. If that folder isn't in your
+`PATH`, it shows the line to add. Then check that your shell finds it:
 
 ```bash
 otelcol-contrib --version
 ```
 
-If it isn't found, add `~/.local/bin` to your `PATH`: put
-`export PATH="$HOME/.local/bin:$PATH"` in `~/.zshrc` or `~/.bashrc`, and open a new terminal.
-
-To update it, change `version` and run the same command. Other versions, and packages for Linux,
-are on the [releases page][releases]. To remove it, delete `~/.local/bin/otelcol-contrib`.
+To install another version, add its number, such as `scripts/install-collector 0.167.0`. All
+versions, and packages for Linux, are on the [releases page][releases]. To remove it, delete
+`~/.local/bin/otelcol-contrib`.
 
 [releases]: https://github.com/open-telemetry/opentelemetry-collector-releases/releases
 

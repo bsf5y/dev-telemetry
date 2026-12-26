@@ -38,7 +38,7 @@ Each phase ends in something that works. Phases 1 to 4 follow the rollout in `SP
 | Phase | Result | Rollout step | Needs the user |
 |---|---|---|---|
 | 1. Files and tests | The plugin's files exist, with the known problems fixed and tests passing | - | Install `shellcheck` |
-| 2. Real sessions | Every hook record is confirmed against real input | 1 | Install `otelcol-contrib`, using the steps in `README.md`; take part in interactive sessions |
+| 2. Real sessions | Every hook record is confirmed against real input | 1 | Install `otelcol-contrib`, with `scripts/install-collector`; take part in interactive sessions |
 | 3. Setup skill | `/dev-telemetry:setup` works, and this repo records its own build | 1, 2 | Run the skill |
 | 4. Two repos and Linux | Repos stay apart, and the script and collector work on Linux | 3 | - |
 | 5. Publishing | Someone else installs it from the README alone | 4 | Decisions in section 8, and a tester |

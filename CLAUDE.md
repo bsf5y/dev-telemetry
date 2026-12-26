@@ -41,7 +41,7 @@ Run these before committing a change to the plugin:
 
 - `/bin/bash tests/run`: the tests. On macOS this is `bash` 3.2, the oldest version supported. Add
   a pattern to run only the tests whose names match, such as `'init|record'`.
-- `shellcheck scripts/dev-telemetry tests/run tests/capture`: must print nothing.
+- `shellcheck scripts/* tests/*`: must print nothing.
 - `claude plugin validate .`: must pass. It warns that the plugin won't load this `CLAUDE.md`,
   which is expected, so don't use `--strict`.
 

@@ -57,6 +57,7 @@ dev-telemetry/
     plugin.json          name, version, and lowest supported Claude Code version (engines)
   hooks/hooks.json       section 4
   scripts/dev-telemetry  section 4
+  scripts/install-collector  installs the collector, when the user runs it
   tests/run              tests for the script, in temporary repos with made-up hook input
   tests/capture          saves what real hooks receive, in a temporary repo
   config/
@@ -69,8 +70,8 @@ dev-telemetry/
 
 - **Programs it needs:** `bash`, `git`, `jq`, and `otelcol-contrib`, from the [OpenTelemetry
   releases](https://github.com/open-telemetry/opentelemetry-collector-releases/releases). The
-  plugin doesn't download programs. The setup skill reports what is missing. `README.md` has steps
-  for installing the collector.
+  plugin doesn't download programs by itself. The setup skill reports what is missing. The user
+  can run `scripts/install-collector` to install the collector.
 - **Platforms:** macOS and Linux first. Windows would need different scripts.
 - **Setup runs only when the user types it,** not when Claude decides to.
 - **The script is copied** to `.telemetry/bin/` by setup and when a session starts, because the
