@@ -74,7 +74,8 @@ dev-telemetry/
 - **Platforms:** macOS and Linux first. Windows would need different scripts.
 - **Setup runs only when the user types it,** not when Claude decides to.
 - **The script is copied** to `.telemetry/bin/` by setup and when a session starts, because the
-  plugin's own path changes with each update. The project's commands and people use the copy.
+  plugin's own path changes with each update. The project's commands and people use the copy. Its
+  `init` and `stop` act on the repo it is in, wherever they are run from.
 - **Set `version` in `plugin.json`,** so that people get a change only when it is released.
 
 ---

@@ -54,6 +54,8 @@ if [[ "$cmd" == hook ]]; then
   [[ "$input" =~ \"hook_event_name\":\ *\"([A-Za-z]+)\" ]] && event=${BASH_REMATCH[1]}
   dir=$(jq -r '.cwd' <<<"$input" 2>/dev/null); dir=${dir:-$PWD}
   start="${CLAUDE_PROJECT_DIR:-$dir}"
+elif [[ "$0" == */.telemetry/bin/dev-telemetry && ( "$cmd" == init || "$cmd" == stop ) ]]; then
+  dir=$(cd "${0%/*}/../.." && pwd -P); start=$dir   # the copy's own repo, wherever it is run from
 else
   start=$dir
 fi
@@ -215,7 +217,9 @@ case "$cmd" in
                 | test("^(true|false|-?(0|[1-9][0-9]{0,14})([.][0-9]+)?)$"))
               then .value |= fromjson else . end) | from_entries)' \
       --args -- "$@") && append "$store/$kind.jsonl" "$line" || warn "couldn't write the $kind record" ;;
-  stop) running=$(collector) && kill "${running% *}" ;;
+  stop)
+    if running=$(collector); then kill "${running% *}"
+    else warn "no collector is running for $root"; fi ;;
   *) warn "unknown command: $cmd" ;;
 esac
 exit 0

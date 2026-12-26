@@ -101,6 +101,16 @@ test_init_again_keeps_port_id_and_labels() {
   has labels "$before" ",team=a"
   eq "updated setting" "$(jq -r .env.OTEL_LOGS_EXPORTER $f)" otlp
 }
+test_copy_acts_on_its_own_repo() {
+  dt init >/dev/null; mkdir -p .telemetry/bin; new_repo "$box/other"
+  local pid; export DEV_TELEMETRY_PORT; DEV_TELEMETRY_PORT=$(own_port)
+  quiet SessionStart; read -r pid _ < .telemetry/collector.pid
+  (cd "$box/other" && "$repo/.telemetry/bin/dev-telemetry" init --no-text >/dev/null)
+  [[ -e .telemetry/no-text && ! -e $box/other/.telemetry ]] || fail "init acted on another repo"
+  (cd "$box" && "$repo/.telemetry/bin/dev-telemetry" stop); sleep 0.5
+  ! kill -0 "$pid" 2>/dev/null || { fail "stop did nothing"; kill "$pid"; }
+  has "nothing to stop" "$(dt stop 2>&1)" "no collector is running"
+}
 test_init_new_port_keeps_the_rest() {
   dt init >/dev/null
   local f=.telemetry/export.json script before rest='.env | map_values(sub("127.0.0.1:[0-9]+"; ""))

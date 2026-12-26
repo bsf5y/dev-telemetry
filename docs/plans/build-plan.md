@@ -96,10 +96,12 @@ clean, and `claude plugin validate .` passes.
 ## 4. Phase 2: real sessions
 
 **Done December 26, 2026,** on macOS. Every hook record matched the real input, and no guess in
-the script was wrong, so it didn't have to change. Notes:
+the script was wrong. Notes:
 
 - **All 33 pieces of text shown in the main session were recorded,** and all 8 final replies could
   be rebuilt from them. None of the text reached the export.
+- **One bug turned up along the way,** now fixed: `stop` and `init`, run by their full path from
+  another folder, acted on that folder's repo or did nothing.
 - **Two gaps need a decision** (section 8): comments typed when approving a call, and sandboxed
   commands in a worktree.
 - **An interrupt needed two presses of Esc,** with or without the plugin. Claude Code's Vim keys
