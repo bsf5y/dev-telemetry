@@ -136,8 +136,19 @@ does nothing.
 Tokens and tool calls that were missed, such as when a session was started without the repo's
 settings, can be added later from Claude Code's own transcripts. So can conversation text from
 before the plugin was recording, such as the start of the session that ran the setup, unless the
-text is turned off. **Claude Code deletes transcripts after 30 days by default.** The import
-script isn't written yet (`ARCHITECTURE.md` section 7).
+text is turned off. **Claude Code deletes transcripts after 30 days by default.**
+
+```bash
+.telemetry/bin/dev-telemetry import              # list the sessions with something missing
+.telemetry/bin/dev-telemetry import SESSION...   # add some, by ID or the start of one
+.telemetry/bin/dev-telemetry import --all        # add them all
+```
+
+- **Exit the session first,** and wait 5 minutes. Sessions that may still be running are skipped.
+- **The list can include sessions from before the setup.** Importing one adds its conversation
+  text too, unless the text is turned off.
+- **Costs, durations, and active time can't be recovered.**
+- **Importing again is safe.** Nothing is counted twice.
 
 ---
 

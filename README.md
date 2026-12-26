@@ -6,7 +6,7 @@ out what each feature or fix cost, and how it got to its result. Any project can
 plugin keeps all records on your machine.
 
 **Status: early release.** It works in real sessions on macOS. On Linux, the script and collector
-work, but no real Claude Code session has been tried. It can't yet import sessions that it missed.
+work, but no real Claude Code session has been tried.
 The [release notes](CHANGELOG.md) list what each version has, and the [build
 plan](docs/plans/build-plan.md) lists what is left.
 

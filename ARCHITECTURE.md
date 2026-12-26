@@ -56,6 +56,7 @@ dev-telemetry/
     plugin.json          name, version, and lowest supported Claude Code version (engines)
   hooks/hooks.json       section 4
   scripts/dev-telemetry  section 4
+  scripts/import-sessions    section 7
   scripts/install-collector  installs the collector, when the user runs it
   CHANGELOG.md           release notes
   LICENSE                MIT
@@ -79,9 +80,10 @@ dev-telemetry/
   can't ask, it sets nothing up.
 - **Setup may run only two commands without asking for permission:** the script's `check`, which
   changes nothing, and `init`.
-- **The script is copied** to `.telemetry/bin/` by setup and when a session starts, because the
-  plugin's own path changes with each update. The project's commands and people use the copy. Its
-  `init` and `stop` act on the repo it is in, wherever they are run from.
+- **The script is copied** to `.telemetry/bin/`, with `import-sessions`, by setup and when a
+  session starts, because the plugin's own path changes with each update. The project's commands
+  and people use the copy. Its `init`, `stop`, and `import` act on the repo it is in, wherever
+  they are run from.
 - **Set `version` in `plugin.json`,** so that people get a change only when it is released.
 
 ---
@@ -137,8 +139,9 @@ The settings are in [config/collector.yaml](config/collector.yaml). The collecto
 
 ## 4. Hooks and script
 
-One script, [scripts/dev-telemetry](scripts/dev-telemetry), does everything. The hooks call it on
-ten events, which are listed in [hooks/hooks.json](hooks/hooks.json).
+One script, [scripts/dev-telemetry](scripts/dev-telemetry), does everything except the import
+(section 7). The hooks call it on ten events, which are listed in
+[hooks/hooks.json](hooks/hooks.json).
 
 - **It never gets in the way.** It always exits with 0, the hooks have short timeouts, and it
   prints only warnings. Anything else a hook printed would be added to Claude's context.
@@ -188,7 +191,7 @@ Everything is stored as JSON lines in `.telemetry/`:
 |---|---|---|
 | `events.jsonl`, `metrics.jsonl` | The collector | Claude Code's export, in OpenTelemetry's format |
 | `context.jsonl` | The hooks | `v`, `ts`, `session_id`, `prompt_id`, `event`, `branch`, `commit`, `interrupt`, and, unless turned off, `prompt`, `reply`, `message`, `questions`, `answers`, `plan`, `feedback` |
-| `imported.jsonl` | The import script (section 7), not written yet | One line per request and tool call, and any conversation text that was missed, in a format still to be decided |
+| `imported.jsonl` | The import script (section 7) | One line per request and tool call, and for any conversation text that was missed. The fields are listed below |
 | `tests.jsonl` | The project's test command | `v`, `ts`, `commit`, `branch`, `dirty`, plus `passed`, `failed`, `skipped`, `ms` |
 | `evals.jsonl` | The project's eval command, if it builds agents | The same first five, plus `agent`, `agent_version`, `model`, `cases`, `agreed`, `input`, `output`, `cache_read`, `cache_write` |
 
@@ -209,6 +212,18 @@ or `system`), the `reason`, such as `stop` or `permission_denied`, and `via`.
 
 `feedback` is the whole result, so it includes Claude Code's own wording as well as the user's.
 For an approved plan, it may repeat the plan.
+
+Each line of `imported.jsonl` starts with the same fields as `context.jsonl`, plus `agent_id`,
+which is null outside subagents. The names match the export's where it has them. `event` says what
+the rest of the line holds:
+
+| Event | Other fields |
+|---|---|
+| `api_request` | `request_id`, `model`, `input_tokens`, `output_tokens`, `cache_read_tokens`, `cache_creation_tokens` |
+| `tool_result` | `request_id`, `tool_use_id`, `tool_name`, `success`, and `decision`, if the transcript has one |
+| `tool_decision`, for a rejected call | `request_id`, `tool_use_id`, `tool_name`, and `decision`, which is `reject` |
+| `ApprovalComment` | `approval_comment`: the `tool`, `tool_use_id`, and `text` typed when approving the call |
+| The hooks' events | The same field as in `context.jsonl`. `via` is always null for an interrupt |
 
 `v` is the format version. Raise it when a field changes meaning, so that tools can tell old
 records from new ones.
@@ -264,7 +279,8 @@ The plugin doesn't read the records. Tools that do need to know the following.
   active time around a branch switch can be counted under the new branch.
 
 - **Include `imported.jsonl`** if it exists. It holds the requests and tool calls that the export
-  missed, and any conversation text from before the hooks were running. It has no cost estimates.
+  missed, and any conversation text from before the hooks were running. It has no cost estimates,
+  durations, or active time.
 
 ### Prompts and commits
 
@@ -287,7 +303,7 @@ The plugin doesn't read the records. Tools that do need to know the following.
   `answers` with the reply. If the user dismissed it, there is no `answers` line, and an
   `Interrupt` line follows with the reason `permission_denied`.
 - **A comment typed when approving a tool call isn't in `context.jsonl`,** because no hook
-  receives it. The import script (section 7) will add it.
+  receives it. Importing the session (section 7) adds it to `imported.jsonl`.
 - **Rejecting a tool call without a comment** also gives an `Interrupt` line with the reason
   `permission_denied`, and no `feedback`. The `tool_decision` event in `events.jsonl` names the
   tool.
@@ -303,31 +319,45 @@ The plugin doesn't read the records. Tools that do need to know the following.
 
 ## 7. Sessions the export missed
 
-As a fallback, a small script can count a session from the transcript that Claude Code keeps on
-this machine, and write one line per request and tool call to `.telemetry/imported.jsonl`. It
-also adds conversation text that the hooks missed, within the limits below.
+As a fallback, [scripts/import-sessions](scripts/import-sessions) reads the transcripts that
+Claude Code keeps on this machine, and writes what is missing to `.telemetry/imported.jsonl`.
+People run it as `dev-telemetry import`.
 
-- **Prefer the export.** The transcript format is internal to Claude Code and can change. It also
-  has no cost estimate, so a work item's cost covers only the exported sessions.
-- **Import only sessions that ran in this repo** or its worktrees.
-- **Copy only the conversation text from before the session's first line in `context.jsonl`,** or
-  all of it if the session has no lines there. This recovers the start of the session that ran the
-  setup, and never brings back text from a time when recording was turned off. Copy only what the
-  hooks would have recorded, and none if `.telemetry/no-text` exists.
-- **Also copy comments typed when approving a tool call,** which no hook receives. They are in the
-  transcript, next to the tool's result. Copy one from any time in the session, but only if
-  `context.jsonl` has the text of its prompt, so that text was being recorded then.
-- **Take the work item from `context.jsonl`,** or from git's reflog if the hooks weren't running.
-- **Check for duplicates by record, not by session,** so that a partly recorded session gets only
-  what it is missing. Import a request only if no `api_request` event in `events.jsonl` has its
-  ID, and a tool call only if no `tool_result` event has its ID, or a `tool_decision` event that
-  rejected it. Other events can carry the same IDs, even when the record itself was missed. The
-  export's `request_id` is `requestId` in the transcript, and its `tool_use_id` is the ID of the
-  tool call.
-- **If a record has no ID,** import it only if the collector recorded nothing from that session. A
-  small gap is better than counting something twice.
-- **If a transcript has no IDs at all,** warn and import nothing from it, because its format has
-  probably changed.
+- **Prefer the export.** The transcript format is internal to Claude Code and can change.
+- **Cost, durations, and active time aren't imported.** The transcript has only a total cost for
+  the whole session, which can't be split by request or branch. So a work item's cost covers only
+  the exported requests.
+- **It imports nothing unless asked.** Without arguments, it only lists the sessions with
+  something missing. They can include sessions from before the setup.
+- **It uses only sessions that ran in this repo** or its worktrees. It finds them by the folder
+  they started in, and by the session IDs in `context.jsonl`.
+- **It skips a transcript that changed in the last 5 minutes.** That session may still be running,
+  and a record could be imported just before its export arrives.
+- **It copies only the conversation text from before the session's first line in
+  `context.jsonl`,** or all of it if the session has no lines there. This recovers the start of
+  the session that ran the setup, and never brings back text from a time when recording was turned
+  off. It copies only what the hooks would have recorded, and none if `.telemetry/no-text` exists.
+  Text that was already imported stays.
+- **It also copies comments typed when approving a tool call,** which no hook receives, from any
+  time in the session. After the hooks began, it needs `context.jsonl` to have the text of the
+  prompt, so that text was being recorded then.
+- **The branch comes from the transcript,** which has it on every line. If Claude had moved to
+  another repo, it comes from the last hook record, as the commit does. The commit is null if no
+  hook had run yet.
+- **It checks for duplicates by record, not by session,** so that a partly recorded session gets
+  only what it is missing. It imports a request only if no `api_request` event in `events.jsonl`
+  has its ID, and a tool call only if no `tool_result` event has its ID, or a `tool_decision`
+  event that rejected it. Other events can carry the same IDs, even when the record itself was
+  missed.
+- **It counts a request once.** The transcript repeats a request's tokens on a line for each block
+  of its content. Subagents have their own files, which are read too.
+- **It leaves out what a fork copied.** A forked session starts with a copy of another one, with
+  new prompt IDs and the wrong branch. The copied lines keep their `uuid`, so they are skipped if
+  the other transcript still exists.
+- **If a record has no ID,** it is imported only if the collector recorded nothing from that
+  session. A small gap is better than counting something twice.
+- **If a transcript has no IDs at all,** the script warns and imports nothing from it, because its
+  format has probably changed.
 - **Importing a session again** replaces the lines imported for it before.
 
 ---
@@ -374,10 +404,12 @@ script and the real collector worked, with made-up hook input and records. Still
   documented. Check it again with new versions of Claude Code, using `tests/capture`.
 - **What subagents write:** in one test, `MessageDisplay` didn't run for a subagent. Its tool
   calls are recorded under the prompt that started it.
-- **The import script** (section 7) isn't written.
-- **The rest of the plugin:** an install from GitHub, and a real session on Linux. Installing,
-  updating, and uninstalling worked from a local copy of the marketplace, in a temporary config
-  folder.
+- **Importing** was tested on real transcripts from made-up sessions, with Claude Code 2.1.358.
+  Requests, tokens, and tool calls matched the export. A compacted session, and one resumed from
+  another worktree, haven't been tried.
+- **The rest of the plugin:** an update from GitHub, and a real session on Linux. Installing from
+  GitHub worked, including in another of the user's repos. Updating and uninstalling worked from a
+  local copy of the marketplace, in a temporary config folder.
 
 ---
 

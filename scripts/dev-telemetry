@@ -6,6 +6,7 @@
 #   dev-telemetry check                             show what setup needs to know; changes nothing
 #   dev-telemetry hook                              called by the plugin's hooks
 #   dev-telemetry record tests|evals key=value...   called by the project's commands
+#   dev-telemetry import [--all|SESSION...]         list or add what the export missed
 #   dev-telemetry stop                              stop this repo's collector
 # shellcheck disable=SC2015   # in A && B || C, C is meant to run if either one fails
 umask 077
@@ -40,9 +41,11 @@ append() {   # append FILE LINE: add one line in a single write, because pieces 
              # mixed up when several hooks write at once. dd collects its input up to obs first.
   printf '%s\n' "$2" | dd ibs=65536 obs=16777216 2>/dev/null >> "$1"
 }
-install_copy() {   # replace the copy in one step, because a command may be running the old one
-  local new="$store/bin/.new.$$"
-  cp "$1" "$new" && chmod u+x "$new" && mv -f "$new" "$store/bin/dev-telemetry"
+install_copy() {   # install_copy FOLDER: replace each copy in one step, because one may be running
+  local name new="$store/bin/.new.$$"
+  for name in dev-telemetry import-sessions; do
+    cp "$1/$name" "$new" && chmod u+x "$new" && mv -f "$new" "$store/bin/$name"
+  done
 }
 setting() { jq -r --arg k "$1" '.env[$k] // empty' "$store/export.json" 2>/dev/null; }
 
@@ -55,7 +58,7 @@ if [[ "$cmd" == hook ]]; then
   [[ "$input" =~ \"hook_event_name\":\ *\"([A-Za-z]+)\" ]] && event=${BASH_REMATCH[1]}
   dir=$(jq -r '.cwd' <<<"$input" 2>/dev/null); dir=${dir:-$PWD}
   start="${CLAUDE_PROJECT_DIR:-$dir}"
-elif [[ "$0" == */.telemetry/bin/dev-telemetry && ( "$cmd" == init || "$cmd" == stop ) ]]; then
+elif [[ "$0" == */.telemetry/bin/dev-telemetry && "$cmd" =~ ^(init|stop|import)$ ]]; then
   dir=$(cd "${0%/*}/../.." && pwd -P); start=$dir   # the copy's own repo, wherever it is run from
 else
   start=$dir
@@ -105,7 +108,7 @@ if [[ "$cmd" == init ]]; then
          | sub("@LABELS@"; $labels)))
        | .env.DEV_TELEMETRY_PORT = $port' "$template") &&
       printf '%s\n' "$new" > "$store/export.json"
-    install_copy "$0"
+    install_copy "$(dirname "$0")"
   fi
 fi
 [[ -d "$store" ]] || exit 0                                 # this clone isn't set up
@@ -210,7 +213,7 @@ case "$cmd" in
       { [[ -z "$line" ]] || append "$store/context.jsonl" "$line"; } ||
       notify_once write "couldn't write a record"
     if [[ "$event" == SessionStart ]]; then
-      install_copy "$CLAUDE_PLUGIN_ROOT/scripts/dev-telemetry"
+      install_copy "$CLAUDE_PLUGIN_ROOT/scripts"
     fi
     [[ "$event" != SessionStart && "$event" != UserPromptSubmit ]] || start_collector ;;
   record)
@@ -229,6 +232,9 @@ case "$cmd" in
                 | test("^(true|false|-?(0|[1-9][0-9]{0,14})([.][0-9]+)?)$"))
               then .value |= fromjson else . end) | from_entries)' \
       --args -- "$@") && append "$store/$kind.jsonl" "$line" || warn "couldn't write the $kind record" ;;
+  import)
+    text=true; [[ ! -e "$store/no-text" ]] || text=false
+    "$BASH" "$(dirname "$0")/import-sessions" "$store" "$common" "$text" "$@" ;;
   stop)
     if running=$(collector); then kill "${running% *}"
     else warn "no collector is running for $root"; fi ;;

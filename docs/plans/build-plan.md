@@ -41,7 +41,7 @@ Each phase ends in something that works. Phases 1 to 4 follow the rollout in `SP
 | 2. Real sessions | Every hook record is confirmed against real input | 1 | Install `otelcol-contrib`, with `scripts/install-collector`; take part in interactive sessions |
 | 3. Setup skill | `/dev-telemetry:setup` works, and this repo records its own build | 1, 2 | Run the skill |
 | 4. Two repos and Linux | Repos stay apart, and the script and collector work on Linux | 3 | - |
-| 5. Publishing | The user installs it from the README alone | 4 | Approve publishing, then follow the README |
+| 5. Publishing | The user installs it from the README alone | 4 | Follow the README in another repo (done) |
 | 6. Import | Missed sessions are added from transcripts | 5 | - |
 
 ---
@@ -200,9 +200,12 @@ beyond a comment for `shellcheck`. Notes:
 
 ## 7. Phases 5 and 6: publishing and import
 
-**Phase 5** is prepared but not finished. The license, release notes, and README are written, and
-step 2 passed on December 26, 2026, from a local copy of the marketplace in a temporary Claude
-Code config folder, so the user's settings weren't touched. **Still to do:** publish, then step 3.
+**Phase 5 was done December 26, 2026.** Version 0.1.0 is published at
+[bsf5y/dev-telemetry](https://github.com/bsf5y/dev-telemetry). Installing it from GitHub worked,
+and so did an update and an uninstall from a local copy of the marketplace. These ran in a
+temporary Claude Code config folder, so the user's settings weren't touched. The user then
+installed it in another repo, and confirmed that it records there. **Not covered:** an update from
+GitHub, and an install by someone new to the project.
 
 1. Rewrite the README around the real install steps, and add release notes.
 2. Test the marketplace install, an update, and an uninstall. **This changes the user's own Claude
@@ -210,13 +213,18 @@ Code config folder, so the user's settings weren't touched. **Still to do:** pub
 3. The user follows the README, without help, in another repo. They are the only user for now, so
    nobody new to the project has tried it. That completes rollout step 4.
 
-**Phase 6** is the import script, following `ARCHITECTURE.md` section 7. Decide the format of
-`imported.jsonl` first. Test it on a session that was fully recorded, one that was partly
-recorded, one that was missed, and one with a comment typed when approving a tool call. **Done
-when** an imported session shows up under its branch, and importing it again adds nothing.
+**Phase 6 was done December 26, 2026,** on macOS, with the tests also run on Debian 13. The user
+approved the format of `imported.jsonl` first. Notes:
 
-It comes last, as in the rollout, but nothing in it depends on phase 5. Move it up if the build's
-early sessions are worth keeping.
+- **An import matched the export** in every request, token count, and tool call, for sessions with
+  parallel and failed calls, a subagent, and a branch switch. Importing again changed nothing.
+- **Questions, plans, rejections, interrupts, prompts sent in the middle of a turn, and comments
+  typed when approving a call** were recovered from the real transcripts of phase 2.
+- **Forks turned out to repeat records.** A forked session copies the earlier requests under a new
+  session ID, and changes their branch. The script leaves the copies out.
+- **This repo's early sessions were imported:** 10 sessions from before or during the setup, with
+  208 requests and 210 tool calls. Each was counted once, and all have a branch and a prompt.
+- **Not covered:** compacted sessions.
 
 ---
 
