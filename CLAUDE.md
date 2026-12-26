@@ -4,8 +4,8 @@ This file provides guidance to Claude Code when working in this repository.
 
 Dev Telemetry is a Claude Code plugin that records the work of building software. It only logs:
 viewing, analysis, and reporting belong in other tools. Any project can adopt it, and it works on
-one repo at a time. This repo holds only planning documents so far. There is no code yet, and no
-build, lint, or test tooling.
+one repo at a time. It is being built in phases, following `docs/plans/build-plan.md`, and can't be
+installed yet.
 
 ## Stay inside this repo
 
@@ -27,6 +27,8 @@ Treat this repo as the whole project until the user says otherwise.
 - `DESIGN.md`: How it is used: setting it up and recording work.
 - `ARCHITECTURE.md`: How it is built: the plugin's layout, settings, hooks, collector, and
   records. If it disagrees with `SPEC.md`, the spec wins.
+- `.claude-plugin/`, `hooks/`, `config/`, `scripts/`: The plugin itself. `ARCHITECTURE.md` section 2
+  says what each file is for.
 - `docs/plans/`: Plans for carrying out the work. `build-plan.md` covers building the plugin.
 
 Keep each concern in its own file, and point to the others instead of repeating them. `SPEC.md`

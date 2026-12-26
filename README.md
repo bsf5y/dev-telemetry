@@ -5,9 +5,9 @@ prompts, commits, tests, and evals. It only keeps the log. Other tools can use t
 out what each feature or fix cost, and how it got to its result. Any project can adopt it, and the
 plugin keeps all records on your machine.
 
-**Status: planning.** The plugin can't be installed yet. Its main script and hooks were tested as
-a prototype on macOS, and their code is in [ARCHITECTURE.md](ARCHITECTURE.md), with some later
-additions that haven't been tried in a real session. The setup skill isn't written.
+**Status: being built.** The plugin can't be installed yet. Its main script and hooks were tested
+as a prototype on macOS, with some later additions that haven't been tried in a real session. The
+setup skill isn't written. The [build plan](docs/plans/build-plan.md) lists what is left.
 
 ---
 
@@ -55,5 +55,5 @@ stop recording.
 | [docs/telemetry-background.md](docs/telemetry-background.md) | Existing tools, and the gaps they leave |
 | [SPEC.md](SPEC.md) | What the plugin must do, privacy, and the rollout plan |
 | [DESIGN.md](DESIGN.md) | Setting it up and recording work |
-| [ARCHITECTURE.md](ARCHITECTURE.md) | How it is built, the tested code, and what is still untested |
+| [ARCHITECTURE.md](ARCHITECTURE.md) | How it is built, and what is still untested |
 | [docs/plans/build-plan.md](docs/plans/build-plan.md) | The order of the build, and what is left to do |

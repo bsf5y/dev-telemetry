@@ -1,0 +1,7 @@
+{
+  "name": "dev-telemetry",
+  "version": "0.1.0",
+  "description": "Records the work of building a project: sessions, prompts, commits, tests, and evals.",
+  "author": { "name": "Wes Cravens" },
+  "engines": { "claude-code": ">=2.1.335" }
+}
